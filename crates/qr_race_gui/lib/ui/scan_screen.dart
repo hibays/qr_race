@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../native/camera_permission.dart';
 import '../native/preview_projection.dart';
@@ -174,8 +174,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('自动扫码', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-            Text(widget.address, style: const TextStyle(fontSize: 12, color: Colors.white70)),
+            const Text(
+              '自动扫码',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+            Text(
+              widget.address,
+              style: const TextStyle(fontSize: 12, color: Colors.white70),
+            ),
           ],
         ),
       ),
@@ -186,33 +192,36 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 children: [
                   EchoSignal(size: 44, mode: EchoSignalMode.loading),
                   SizedBox(height: 14),
-                  Text('正在申请相机权限…', style: TextStyle(color: muted, fontSize: 12.5)),
+                  Text(
+                    '正在申请相机权限…',
+                    style: TextStyle(color: muted, fontSize: 12.5),
+                  ),
                 ],
               ),
             )
           : _denied != null
-              ? _PermissionBlocked(
-                  status: _denied!,
-                  error: _permissionError,
-                  onRetry: _requestPermission,
-                  onSettings: _permission.openSettings,
-                )
-              : controller == null
-                  ? _InitError(message: _initError ?? '原生扫描器不可用')
-                  : ListenableBuilder(
-                      listenable: controller,
-                      builder: (context, _) {
-                        if (controller.snapshot == null &&
-                            controller.fatalError != null) {
-                          return _InitError(message: controller.fatalError!);
-                        }
-                        return _Body(
-                          controller: controller,
-                          listOnly: _listOnly,
-                          onToggleList: () => setState(() => _listOnly = !_listOnly),
-                        );
-                      },
-                    ),
+          ? _PermissionBlocked(
+              status: _denied!,
+              error: _permissionError,
+              onRetry: _requestPermission,
+              onSettings: _permission.openSettings,
+            )
+          : controller == null
+          ? _InitError(message: _initError ?? '原生扫描器不可用')
+          : ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) {
+                if (controller.snapshot == null &&
+                    controller.fatalError != null) {
+                  return _InitError(message: controller.fatalError!);
+                }
+                return _Body(
+                  controller: controller,
+                  listOnly: _listOnly,
+                  onToggleList: () => setState(() => _listOnly = !_listOnly),
+                );
+              },
+            ),
     );
   }
 }
@@ -260,14 +269,15 @@ class _PermissionBlocked extends StatelessWidget {
                 Text(
                   error!,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: danger, fontSize: 12, height: 1.4),
+                  style: const TextStyle(
+                    color: danger,
+                    fontSize: 12,
+                    height: 1.4,
+                  ),
                 ),
               ],
               const SizedBox(height: 18),
-              FilledButton(
-                onPressed: onRetry,
-                child: const Text('重新申请'),
-              ),
+              FilledButton(onPressed: onRetry, child: const Text('重新申请')),
               const SizedBox(height: 8),
               OutlinedButton(
                 onPressed: onSettings,
@@ -287,7 +297,6 @@ class _Body extends StatelessWidget {
     required this.listOnly,
     required this.onToggleList,
   });
-
 
   final ScanController controller;
   final bool listOnly;
@@ -322,34 +331,32 @@ class _Body extends StatelessWidget {
                       child: RotatedBox(
                         quarterTurns: landscape ? 3 : 0,
                         child: SizedBox(
-                        width: landscape
-                            ? (snapshot?.width ?? 1920).toDouble()
-                            : (snapshot?.height ?? 1440).toDouble(),
-                        height: landscape
-                            ? (snapshot?.height ?? 1440).toDouble()
-                            : (snapshot?.width ?? 1920).toDouble(),
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            Texture(
-                              textureId: controller.previewTextureId!,
-                            ),
-                            CustomPaint(
-                              painter: _MatrixBoxPainter(snapshot: snapshot),
-                            ),
-                          ],
-                        ),
+                          width: landscape
+                              ? (snapshot?.width ?? 1920).toDouble()
+                              : (snapshot?.height ?? 1440).toDouble(),
+                          height: landscape
+                              ? (snapshot?.height ?? 1440).toDouble()
+                              : (snapshot?.width ?? 1920).toDouble(),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Texture(textureId: controller.previewTextureId!),
+                              CustomPaint(
+                                painter: _MatrixBoxPainter(snapshot: snapshot),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   )
                 : snapshot?.preview != null
-                    ? Image.memory(
-                        snapshot!.preview!,
-                        fit: previewFit,
-                        gaplessPlayback: true,
-                      )
-                    : const _CameraPlaceholder(),
+                ? Image.memory(
+                    snapshot!.preview!,
+                    fit: previewFit,
+                    gaplessPlayback: true,
+                  )
+                : const _CameraPlaceholder(),
           ),
         ),
         Positioned.fill(
@@ -384,7 +391,10 @@ class _Body extends StatelessWidget {
         Positioned(
           left: 12,
           bottom: 12,
-          child: _StatusChip(snapshot: snapshot, backend: controller.backendName),
+          child: _StatusChip(
+            snapshot: snapshot,
+            backend: controller.backendName,
+          ),
         ),
         Positioned(
           left: 0,
@@ -535,10 +545,10 @@ class _HitBubbles extends StatelessWidget {
         for (final hit in hits.take(3))
           if (hit.points.isNotEmpty)
             () {
-              final center = hit.points.fold<(double, double)>(
-                (0, 0),
-                (sum, p) => (sum.$1 + p.$1, sum.$2 + p.$2),
-              );
+              final center = hit.points.fold<(double, double)>((
+                0,
+                0,
+              ), (sum, p) => (sum.$1 + p.$1, sum.$2 + p.$2));
               final childPoint = projectPreviewPoint(
                 matrix,
                 (center.$1 / hit.points.length) / frameW,
@@ -589,7 +599,10 @@ class _HitTag extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             published ? '已广播到房间' : '离线 · 未广播',
-            style: TextStyle(color: published ? accent : Colors.white70, fontSize: 10),
+            style: TextStyle(
+              color: published ? accent : Colors.white70,
+              fontSize: 10,
+            ),
           ),
         ],
       ),
@@ -645,7 +658,11 @@ class _Results extends StatelessWidget {
             children: [
               const Text(
                 '识别结果 · 自动发布',
-                style: TextStyle(fontSize: 12, letterSpacing: 1.2, color: muted),
+                style: TextStyle(
+                  fontSize: 12,
+                  letterSpacing: 1.2,
+                  color: muted,
+                ),
               ),
               if (controller.isBroadcasting) ...[
                 const SizedBox(width: 8),
@@ -712,10 +729,10 @@ class _StatusChip extends StatelessWidget {
     final text = snapshot == null
         ? '启动中…'
         : '$mode · ${snapshot!.width}×${snapshot!.height} · 帧 ${snapshot!.frames}'
-            ' · ${snapshot!.scanMs.toStringAsFixed(1)}ms'
-            ' · p95 ${snapshot!.p95Ms.toStringAsFixed(1)}ms'
-            '${snapshot!.wechatRuns > 0 ? ' · CNN ${snapshot!.wechatMs.toStringAsFixed(1)}ms' : ''}'
-            '${snapshot!.dropped > 0 ? ' · 丢 ${snapshot!.dropped}' : ''}';
+              ' · ${snapshot!.scanMs.toStringAsFixed(1)}ms'
+              ' · p95 ${snapshot!.p95Ms.toStringAsFixed(1)}ms'
+              '${snapshot!.wechatRuns > 0 ? ' · CNN ${snapshot!.wechatMs.toStringAsFixed(1)}ms' : ''}'
+              '${snapshot!.dropped > 0 ? ' · 丢 ${snapshot!.dropped}' : ''}';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
@@ -762,7 +779,10 @@ class _HitTile extends StatelessWidget {
                 if (hasPrefix)
                   Container(
                     margin: const EdgeInsets.only(bottom: 4),
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: accent.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(4),
@@ -805,8 +825,8 @@ class _HitTile extends StatelessWidget {
             published
                 ? Icons.cloud_done_outlined
                 : autoPublish
-                    ? Icons.cloud_upload_outlined
-                    : Icons.cloud_off_outlined,
+                ? Icons.cloud_upload_outlined
+                : Icons.cloud_off_outlined,
             color: published ? accent : muted,
             size: 22,
           ),

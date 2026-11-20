@@ -17,6 +17,29 @@ $mode = if ($DebugBuild) { "debug" } else { "release" }
 $gradleProps = Join-Path $gui "android\gradle\wrapper\gradle-wrapper.properties"
 $gradleOriginal = if (Test-Path $gradleProps) { Get-Content $gradleProps -Raw } else { $null }
 
+# Pitfall: the Gradle wrapper download from services.gradle.org fails behind
+# proxies with "PKIX path building failed". Reuse any distribution zip already
+# cached by Gradle for the version pinned in gradle-wrapper.properties. The
+# file:// override below is restored in the finally block.
+# Note: the mirror repositories in android/settings.gradle.kts and
+# android/build.gradle.kts handle the equally unreachable dl.google.com.
+if (-not $GradleDistribution) {
+    $wrapperRaw = if ($gradleOriginal) { $gradleOriginal } else { '' }
+    $pin = [regex]::Match($wrapperRaw, 'gradle-(\d+\.\d+\.\d+)-(all|bin)\.zip')
+    if ($pin.Success) {
+        $ver = $pin.Groups[1].Value
+        $kind = $pin.Groups[2].Value
+        $cached = Get-ChildItem `
+            (Join-Path $env:USERPROFILE ".gradle\wrapper\dists\gradle-$ver-$kind") `
+            -Recurse -File -Filter "gradle-$ver-$kind.zip" -ErrorAction SilentlyContinue |
+            Where-Object { $_.Length -gt 10MB } | Select-Object -First 1
+        if ($cached) {
+            $GradleDistribution = $cached.FullName
+            Write-Host "  reusing cached Gradle distribution: $($cached.FullName)" -ForegroundColor Gray
+        }
+    }
+}
+
 Write-Host "[1/4] Fetching Android native inputs..." -ForegroundColor Yellow
 & (Join-Path $PSScriptRoot "fetch-android-deps.ps1")
 

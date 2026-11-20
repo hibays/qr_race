@@ -28,7 +28,7 @@ exclude = [
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-rust-version = "1.99"
+rust-version = "1.100"
 
 [workspace.dependencies]
 qr_race_core = { path = "crates/qr_race_core" }

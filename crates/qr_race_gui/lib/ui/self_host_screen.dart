@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../api/connect_link.dart';
@@ -161,7 +161,10 @@ class _SelfHostScreenState extends State<SelfHostScreen>
         title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('自部署服务器', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            Text(
+              '自部署服务器',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
             Text(
               '在本机启动 qr_race_server（仅监听 127.0.0.1）',
               style: TextStyle(fontSize: 12, color: muted),
@@ -171,9 +174,7 @@ class _SelfHostScreenState extends State<SelfHostScreen>
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-        children: [
-          if (!selfHostSupported) _unsupported() else ..._supported(),
-        ],
+        children: [if (!selfHostSupported) _unsupported() else ..._supported()],
       ),
     );
   }
@@ -182,9 +183,7 @@ class _SelfHostScreenState extends State<SelfHostScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _Note(
-          'Web 版本不能托管服务端（浏览器里没有 Rust 进程）。请用桌面版或 Android App 自部署。',
-        ),
+        const _Note('Web 版本不能托管服务端（浏览器里没有 Rust 进程）。请用桌面版或 Android App 自部署。'),
         const SizedBox(height: 16),
         const Text('在电脑上自部署', style: TextStyle(fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
@@ -229,7 +228,12 @@ class _SelfHostScreenState extends State<SelfHostScreen>
                   ? const SizedBox(
                       width: 18,
                       height: 18,
-                      child: EchoSignal(size: 18, mode: EchoSignalMode.loading, color: accentInk, accent: accentInk),
+                      child: EchoSignal(
+                        size: 18,
+                        mode: EchoSignalMode.loading,
+                        color: accentInk,
+                        accent: accentInk,
+                      ),
                     )
                   : const Text('启动本机服务器'),
             ),
@@ -238,7 +242,10 @@ class _SelfHostScreenState extends State<SelfHostScreen>
       ),
       if (_error != null) ...[
         const SizedBox(height: 12),
-        Text(_error!, style: const TextStyle(color: danger, fontSize: 12.5, height: 1.4)),
+        Text(
+          _error!,
+          style: const TextStyle(color: danger, fontSize: 12.5, height: 1.4),
+        ),
       ],
       const SizedBox(height: 18),
       const Text('连接方式', style: TextStyle(fontWeight: FontWeight.w600)),
@@ -320,7 +327,10 @@ class _SelfHostScreenState extends State<SelfHostScreen>
                   children: [
                     const Text(
                       '所有文件访问权限',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
                     ),
                     Text(
                       _allFiles ? '已授权，可选任意目录的证书' : '未授权；文件选择器会复制到应用缓存',
@@ -435,7 +445,10 @@ class _CopyRow extends StatelessWidget {
         children: [
           SizedBox(
             width: 74,
-            child: Text(label, style: const TextStyle(color: muted, fontSize: 12)),
+            child: Text(
+              label,
+              style: const TextStyle(color: muted, fontSize: 12),
+            ),
           ),
           Expanded(
             child: SelectableText(
@@ -483,13 +496,13 @@ class _AccountCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                child: Text(
+                  title,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
               ),
               if (onConnect != null)
-                TextButton(
-                  onPressed: onConnect,
-                  child: const Text('用此账号连接'),
-                ),
+                TextButton(onPressed: onConnect, child: const Text('用此账号连接')),
             ],
           ),
           _CopyRow(label: 'token', value: token),

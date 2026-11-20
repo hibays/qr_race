@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
 import '../state/server_settings.dart';
@@ -55,9 +55,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         );
         if (!mounted) return;
         if (!ok) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(widget.state.error ?? '连接失败')),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(widget.state.error ?? '连接失败')));
           return;
         }
         await widget.state.refreshLobby();
@@ -71,9 +71,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (reconnect) {
         Navigator.of(context).pop();
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('连接信息已保存')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('连接信息已保存')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -85,7 +84,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
       body: !_loaded
-          ? const Center(child: EchoSignal(size: 48, mode: EchoSignalMode.loading))
+          ? const Center(
+              child: EchoSignal(size: 48, mode: EchoSignalMode.loading),
+            )
           : ListView(
               padding: const EdgeInsets.all(20),
               children: [
@@ -134,7 +135,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ? const SizedBox(
                           width: 20,
                           height: 20,
-                          child: EchoSignal(size: 18, mode: EchoSignalMode.loading),
+                          child: EchoSignal(
+                            size: 18,
+                            mode: EchoSignalMode.loading,
+                          ),
                         )
                       : const Text('保存并重新连接'),
                 ),

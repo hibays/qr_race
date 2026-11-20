@@ -8,10 +8,13 @@ bundle from a clean checkout. The deployment steps are in
 
 | Tool | Version used by this repository |
 | --- | --- |
-| Rust | 1.99 (`rust-version` in `Cargo.toml`); pinned by `Cargo.lock` |
-| Flutter | 3.47.x, Dart 3.13.x |
+| Rust | 1.100 (`rust-version` in `Cargo.toml`); pinned by `Cargo.lock` |
+| Flutter | 3.50.x, Dart 3.14.x |
 | Android SDK | Platform 36, Build Tools 36.x |
-| Android NDK | 30.x |
+| Android NDK | 28.2.13676358 (the version Flutter 3.50 selects) |
+| Gradle | 9.9.1 (Android `gradle-wrapper.properties`) |
+| Android Gradle Plugin | 9.5.1 (`android/settings.gradle.kts`) |
+| Kotlin Gradle Plugin | 2.4.21 (`android/settings.gradle.kts`) |
 | PowerShell | 7.x for the build scripts |
 | Python | 3.11+ (release helper scripts) |
 
@@ -38,7 +41,7 @@ cargo update -v
 git diff -- Cargo.lock
 ```
 
-`cargo update` respects `rust-version = "1.99"` in the workspace manifest. It may
+`cargo update` respects `rust-version = "1.100"` in the workspace manifest. It may
 therefore **downgrade** a transitive crate that was previously resolved with a
 newer compiler; that is expected and is why the lockfile diff must be reviewed.
 
@@ -100,11 +103,12 @@ Repeat for `armeabi-v7a` and `x86_64` when producing all split APKs.
 `scripts\build_android.ps1` does this for every ABI.
 
 The local Gradle distribution can be used when the machine has no working
-Gradle download:
+Gradle download. The zip must match the version in
+`android/gradle/wrapper/gradle-wrapper.properties` (currently 9.9.1):
 
 ```powershell
 pwsh -File scripts\build_android.ps1 `
-  -GradleDistribution D:\Belong\Case\qr_race\.refs\gradle-9.3.1-bin.zip
+  -GradleDistribution D:\Belong\Case\qr_race\.refs\gradle-9.9.1-bin.zip
 ```
 
 Artifacts:

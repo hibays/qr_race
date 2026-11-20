@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qr_race_gui/selfhost/self_host_launcher.dart';
 import 'package:qr_race_gui/state/app_state.dart';
@@ -12,16 +12,15 @@ class _FakeLauncher implements ServerLauncher {
   Future<SelfHostInfo> start({
     int port = 8443,
     TlsOptions tls = const TlsOptions.selfSigned(),
-  }) async =>
-      SelfHostInfo(
-        url: 'https://192.168.1.9:$port',
-        fingerprint: List.filled(64, 'a').join(),
-        dataDirectory: r'C:\tmp\selfhost',
-        hostToken: 'host-token-0123456789',
-        hostSecret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
-        memberToken: 'member-token-0123456789',
-        memberSecret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
-      );
+  }) async => SelfHostInfo(
+    url: 'https://192.168.1.9:$port',
+    fingerprint: List.filled(64, 'a').join(),
+    dataDirectory: r'C:\tmp\selfhost',
+    hostToken: 'host-token-0123456789',
+    hostSecret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
+    memberToken: 'member-token-0123456789',
+    memberSecret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
+  );
 
   @override
   Future<void> stop() async => stopped = true;
@@ -38,7 +37,9 @@ void main() {
     );
   });
 
-  testWidgets('self-host starts a server and shows connection material', (tester) async {
+  testWidgets('self-host starts a server and shows connection material', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1200, 2600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);

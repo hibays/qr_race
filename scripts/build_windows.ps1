@@ -32,6 +32,21 @@ $server = Join-Path $root "target\$profileDir\qr_race_server.exe"
 if (-not (Test-Path $dll)) { throw "missing $dll" }
 if (-not (Test-Path $server)) { throw "missing $server" }
 
+# Pitfall: after an MSVC toolset upgrade, Flutter's cached CMake files still
+# point at the old cl.exe and the build dies with
+# "CMAKE_CXX_COMPILER is not a full path to an existing compiler tool".
+# Detect a stale cached compiler and drop the build tree so CMake regenerates it.
+$cmakeDir = Join-Path $gui "build\windows\x64\CMakeFiles"
+$staleCompilers = Get-ChildItem $cmakeDir -Recurse -File -Filter 'CMake*Compiler.cmake' `
+    -ErrorAction SilentlyContinue |
+    Select-String -Pattern 'set\(CMAKE_(C|CXX)_COMPILER "([^"]+)"\)' |
+    ForEach-Object { $_.Matches[0].Groups[2].Value.Replace('/', '\') } |
+    Where-Object { $_ -and -not (Test-Path $_) }
+if ($staleCompilers) {
+    Write-Host "  stale CMake compiler cache ($($staleCompilers[0])); clearing build\windows" -ForegroundColor Yellow
+    Remove-Item (Join-Path $gui "build\windows") -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 Write-Host "[2/3] Building Flutter Windows ($mode)..." -ForegroundColor Yellow
 Push-Location $gui
 try {

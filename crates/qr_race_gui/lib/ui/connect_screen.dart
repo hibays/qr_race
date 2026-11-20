@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../api/app_links.dart';
 import '../api/cert_fingerprint.dart';
@@ -70,9 +70,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已填充连接，直接点连接')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('已填充连接，直接点连接')));
     });
   }
 
@@ -83,9 +82,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
     );
     if (raw == null || !mounted) return;
     if (parseConnectLink(raw) == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('无法识别这个连接链接')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('无法识别这个连接链接')));
       return;
     }
     _applyLink(raw);
@@ -183,7 +181,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
                         keyboardType: TextInputType.url,
                         autocorrect: false,
                         validator: (value) =>
-                            (value == null || value.trim().isEmpty) ? '请输入服务器地址' : null,
+                            (value == null || value.trim().isEmpty)
+                            ? '请输入服务器地址'
+                            : null,
                       ),
                       const SizedBox(height: 14),
                       TextFormField(
@@ -205,11 +205,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       const SizedBox(height: 14),
                       TextFormField(
                         controller: _token,
-                        decoration: const InputDecoration(labelText: '访问 token'),
+                        decoration: const InputDecoration(
+                          labelText: '访问 token',
+                        ),
                         autocorrect: false,
                         obscureText: true,
                         validator: (value) =>
-                            (value == null || value.trim().isEmpty) ? '请输入 token' : null,
+                            (value == null || value.trim().isEmpty)
+                            ? '请输入 token'
+                            : null,
                         onFieldSubmitted: (_) => _connect(),
                       ),
                       const SizedBox(height: 8),
@@ -246,7 +250,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       const SizedBox(height: 28),
                       const Text(
                         'token 由运营方发放。自签名 HTTPS 时把服务端打印的证书指纹填进上方，浏览器端则接受一次证书警告。',
-                        style: TextStyle(color: muted, fontSize: 12.5, height: 1.5),
+                        style: TextStyle(
+                          color: muted,
+                          fontSize: 12.5,
+                          height: 1.5,
+                        ),
                       ),
                     ],
                   ),

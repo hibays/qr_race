@@ -259,7 +259,7 @@ pwsh -File scripts\deploy-server.ps1 -Port 8443
 | 扫码页一直“正在申请相机权限…” | 系统权限弹窗被遮挡，回到桌面再切回 App；或在设置里检查权限。 |
 | 拒绝相机权限后没有弹窗 | 页面会给出“重新申请/打开系统设置”，到设置 → 应用 → qr_race → 权限 手动打开。 |
 | Android 房间二维码是空白/图标 | APK 必须包含对应 ABI 的 `libqr_race_ffi.so`；用 `scripts\build_android.ps1` 重新构建安装，不要装旧 APK。 |
-| Gradle 构建报 PKIX / 证书错误 | 本仓库的脚本会自动临时使用 `.refs\gradle-9.3.1-bin.zip`；手动构建时也可临时把 `android/gradle/wrapper/gradle-wrapper.properties` 的 `distributionUrl` 指向该本地 zip，构建后还原。 |
+| Gradle 构建报 PKIX / 证书错误 | 本仓库的脚本会自动临时使用 `.refs\gradle-9.9.1-bin.zip`（需与 wrapper 版本一致）；手动构建时也可临时把 `android/gradle/wrapper/gradle-wrapper.properties` 的 `distributionUrl` 指向该本地 zip，构建后还原。 |
 
 ## 9. 安全提醒
 

@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A venue console, not a social app: near-black ground, one signal green, and
 /// white only where a QR symbol needs it.
@@ -29,7 +29,8 @@ ThemeData buildTheme() {
     ),
   );
 
-  final desktop = defaultTargetPlatform == TargetPlatform.windows ||
+  final desktop =
+      defaultTargetPlatform == TargetPlatform.windows ||
       defaultTargetPlatform == TargetPlatform.macOS ||
       defaultTargetPlatform == TargetPlatform.linux;
 
@@ -40,7 +41,12 @@ ThemeData buildTheme() {
       // Desktop default fonts do not cover CJK glyphs; without an explicit
       // fallback Flutter can render tofu/blurred text. Mirrors rcrm.
       fontFamilyFallback: desktop
-          ? const ['Microsoft YaHei', 'PingFang SC', 'SimHei', 'Noto Sans CJK SC']
+          ? const [
+              'Microsoft YaHei',
+              'PingFang SC',
+              'SimHei',
+              'Noto Sans CJK SC',
+            ]
           : null,
     ),
     appBarTheme: const AppBarTheme(
@@ -72,7 +78,10 @@ ThemeData buildTheme() {
         backgroundColor: accent,
         foregroundColor: accentInk,
         minimumSize: const Size.fromHeight(48),
-        textStyle: const TextStyle(fontWeight: FontWeight.w700, letterSpacing: 0.2),
+        textStyle: const TextStyle(
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.2,
+        ),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(

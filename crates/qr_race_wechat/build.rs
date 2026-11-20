@@ -85,8 +85,7 @@ fn generate(model_file: &str, name: &str, code_file: &str, weights_file: &str, o
 
     let compiler = lele::compiler::Compiler::new()
         .with_name(name)
-        .with_default_optimizations()
-        .with_constant_folding(true);
+        .with_default_optimizations();
     let result = compiler
         .compile(&*graph)
         .unwrap_or_else(|error| panic!("lele: compile {model_file}: {error}"));

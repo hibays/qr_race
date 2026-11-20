@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qr_race_gui/ui/echo_signal.dart';
 
@@ -8,9 +8,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       const MaterialApp(
-        home: Center(
-          child: EchoSignal(size: 48, mode: EchoSignalMode.loading),
-        ),
+        home: Center(child: EchoSignal(size: 48, mode: EchoSignalMode.loading)),
       ),
     );
     await tester.pump(const Duration(milliseconds: 200));
@@ -19,9 +17,7 @@ void main() {
 
     await tester.pumpWidget(
       const MaterialApp(
-        home: Center(
-          child: EchoSignal(size: 48, mode: EchoSignalMode.idle),
-        ),
+        home: Center(child: EchoSignal(size: 48, mode: EchoSignalMode.idle)),
       ),
     );
     await tester.pump(const Duration(milliseconds: 200));

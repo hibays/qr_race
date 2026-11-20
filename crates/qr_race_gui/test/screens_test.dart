@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qr_race_gui/api/api_client.dart';
 import 'package:qr_race_gui/state/app_state.dart';

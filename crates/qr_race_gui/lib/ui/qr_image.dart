@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../native/qr_renderer.dart';
 import 'echo_signal.dart';
@@ -36,16 +36,16 @@ class _QrImageState extends State<QrImage> {
   }
 
   Widget _fallback() => SizedBox(
-        width: widget.size,
-        height: widget.size,
-        child: Center(
-          child: Icon(
-            Icons.qr_code_2,
-            size: widget.size * 0.6,
-            color: Colors.black26,
-          ),
-        ),
-      );
+    width: widget.size,
+    height: widget.size,
+    child: Center(
+      child: Icon(
+        Icons.qr_code_2,
+        size: widget.size * 0.6,
+        color: Colors.black26,
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {

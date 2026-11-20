@@ -2,9 +2,18 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
-import 'package:screen_retriever/screen_retriever.dart';
-import 'package:window_manager/window_manager.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:screen_retriever/screen_retriever.dart'
+    show DisplayManager, RectangleToRect;
+import 'package:window_manager/window_manager.dart'
+    show
+        ListenerId,
+        SizeToNative,
+        TitleBarStyle,
+        WindowEvent,
+        WindowManager,
+        WindowMaximizedEvent,
+        WindowRestoredEvent;
 
 import 'brand_mark.dart';
 import 'theme.dart';
@@ -18,17 +27,16 @@ bool get isDesktopWindow =>
 /// replacement; window_manager still owns move/resize/minimize/maximize/close.
 Future<void> initWindowChrome() async {
   if (!isDesktopWindow) return;
-  await windowManager.ensureInitialized();
-  await windowManager.setTitleBarStyle(
-    TitleBarStyle.hidden,
-    windowButtonVisibility: false,
-  );
-  final display = await screenRetriever.getPrimaryDisplay();
-  final available = display.visibleSize ?? display.size;
+  final window = WindowManager.instance.getCurrent();
+  if (window == null) return;
+  window.titleBarStyle = TitleBarStyle.hidden;
+  window.isWindowControlButtonsVisible = false;
+  final display = DisplayManager.instance.getPrimary();
+  final available = display?.workArea.toRect().size ?? const Size(1280, 800);
   final width = math.min(1120.0, math.max(680.0, available.width * 0.86));
   final height = math.min(760.0, math.max(440.0, available.height * 0.86));
-  await windowManager.setSize(Size(width, height));
-  await windowManager.center();
+  window.setSize(Size(width, height).toNative(), false);
+  window.center();
 }
 
 /// Desktop-only custom app bar. The 38px strip carries the brand tile and the
@@ -42,42 +50,35 @@ class WindowChromeShell extends StatefulWidget {
   State<WindowChromeShell> createState() => _WindowChromeShellState();
 }
 
-class _WindowChromeShellState extends State<WindowChromeShell>
-    with WindowListener {
+class _WindowChromeShellState extends State<WindowChromeShell> {
   bool _maximized = false;
+  late final ListenerId _listenerId;
 
   @override
   void initState() {
     super.initState();
     if (!isDesktopWindow) return;
-    windowManager.addListener(this);
+    _listenerId = WindowManager.instance.addListener(_onWindowEvent);
     unawaited(_readMaximized());
   }
 
   @override
   void dispose() {
-    if (isDesktopWindow) windowManager.removeListener(this);
+    if (isDesktopWindow) WindowManager.instance.removeListener(_listenerId);
     super.dispose();
   }
 
+  void _onWindowEvent(WindowEvent event) {
+    if (event is WindowMaximizedEvent) {
+      if (mounted) setState(() => _maximized = true);
+    } else if (event is WindowRestoredEvent) {
+      unawaited(_readMaximized());
+    }
+  }
+
   Future<void> _readMaximized() async {
-    final maximized = await windowManager.isMaximized();
+    final maximized = WindowManager.instance.getCurrent()?.isMaximized ?? false;
     if (mounted) setState(() => _maximized = maximized);
-  }
-
-  @override
-  void onWindowMaximize() {
-    if (mounted) setState(() => _maximized = true);
-  }
-
-  @override
-  void onWindowUnmaximize() {
-    if (mounted) setState(() => _maximized = false);
-  }
-
-  @override
-  void onWindowRestore() {
-    unawaited(_readMaximized());
   }
 
   @override
@@ -98,11 +99,12 @@ class _ChromeBar extends StatelessWidget {
   final bool maximized;
 
   Future<void> _toggleMaximize() async {
-    if (await windowManager.isFullScreen()) return;
-    if (await windowManager.isMaximized()) {
-      await windowManager.unmaximize();
+    final window = WindowManager.instance.getCurrent();
+    if (window == null || window.isFullScreen) return;
+    if (window.isMaximized) {
+      window.unmaximize();
     } else {
-      await windowManager.maximize();
+      window.maximize();
     }
   }
 
@@ -120,7 +122,8 @@ class _ChromeBar extends StatelessWidget {
             Expanded(
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
-                onPanStart: (_) => unawaited(windowManager.startDragging()),
+                onPanStart: (_) =>
+                    WindowManager.instance.getCurrent()?.startDragging(),
                 onDoubleTap: () => unawaited(_toggleMaximize()),
                 child: Padding(
                   padding: const EdgeInsets.only(left: 10),
@@ -145,7 +148,7 @@ class _ChromeBar extends StatelessWidget {
             ),
             _ChromeButton(
               icon: Icons.remove,
-              onTap: () => unawaited(windowManager.minimize()),
+              onTap: () => WindowManager.instance.getCurrent()?.minimize(),
             ),
             _ChromeButton(
               icon: maximized ? Icons.filter_none : Icons.crop_square,
@@ -153,7 +156,7 @@ class _ChromeBar extends StatelessWidget {
             ),
             _ChromeButton(
               icon: Icons.close,
-              onTap: () => unawaited(windowManager.close()),
+              onTap: () => WindowManager.instance.getCurrent()?.close(),
               hoverBackground: const Color(0xD9FF0000),
             ),
           ],

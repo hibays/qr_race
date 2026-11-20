@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../native/external_links.dart';
@@ -14,9 +14,8 @@ Future<void> showOpenLinkSheet(BuildContext context, String payload) async {
   if (uri == null || !uri.hasScheme) {
     await Clipboard.setData(ClipboardData(text: content));
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('不是可打开的链接，已复制内容')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('不是可打开的链接，已复制内容')));
     }
     return;
   }
@@ -28,9 +27,9 @@ Future<void> showOpenLinkSheet(BuildContext context, String payload) async {
     if (!opened) {
       await Clipboard.setData(ClipboardData(text: content));
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('没有 App 能打开这个 scheme，已复制')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('没有 App 能打开这个 scheme，已复制')));
     }
     return;
   }
@@ -78,9 +77,8 @@ Future<void> showOpenLinkSheet(BuildContext context, String payload) async {
   if (choice == 'copy') {
     await Clipboard.setData(ClipboardData(text: content));
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('链接已复制')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('链接已复制')));
     }
     return;
   }
@@ -94,8 +92,7 @@ Future<void> showOpenLinkSheet(BuildContext context, String payload) async {
   if (!opened) {
     await Clipboard.setData(ClipboardData(text: content));
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('没有找到能打开它的 App，链接已复制')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('没有找到能打开它的 App，链接已复制')));
   }
 }

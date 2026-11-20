@@ -1,5 +1,16 @@
 # Build every artifact this Windows host can produce.
 # Linux/macOS use the shell scripts in this directory.
+#
+# Known environment pitfalls are handled inside the child scripts, not here:
+#  * build_android.ps1  - reuses a cached Gradle distribution when the wrapper
+#                         download hits the proxy PKIX error; the Maven mirrors
+#                         in android/{settings,build}.gradle.kts cover the
+#                         unreachable dl.google.com.
+#  * build_windows.ps1  - clears a stale CMake compiler cache left behind by an
+#                         MSVC toolset upgrade.
+#  * build_web.ps1      - build_lele_wasm.ps1 aligns the wasm-bindgen CLI with
+#                         the crate version pinned in Cargo.lock.
+# Run with -SkipAndroid / -SkipWindows / -SkipWeb to build a subset.
 param(
     [switch]$SkipAndroid,
     [switch]$SkipWindows,

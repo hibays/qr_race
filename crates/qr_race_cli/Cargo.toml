@@ -22,7 +22,7 @@ tokio.workspace = true
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }
-qrcode = "0.14"
+qrcode = "0.15"
 qr_race_api.workspace = true
 qr_race_hub.workspace = true
 qr_race_tls.workspace = true

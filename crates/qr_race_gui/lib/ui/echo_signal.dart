@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 
@@ -110,10 +110,7 @@ class _EchoPainter extends CustomPainter {
       ),
       square,
     );
-    canvas.drawRect(
-      Rect.fromLTWH(168 * s, 312 * s, 56 * s, 56 * s),
-      inner,
-    );
+    canvas.drawRect(Rect.fromLTWH(168 * s, 312 * s, 56 * s, 56 * s), inner);
 
     final center = Offset(264 * s, 272 * s);
     final arcPaint = Paint()
@@ -165,8 +162,8 @@ class _EchoPainter extends CustomPainter {
     final dotPulse = mode == EchoSignalMode.idle
         ? 1.0
         : mode == EchoSignalMode.broadcasting
-            ? 0.65 + 0.55 * math.sin(value * math.pi * 2).abs()
-            : 0.80 + 0.20 * math.sin(value * math.pi * 2).abs();
+        ? 0.65 + 0.55 * math.sin(value * math.pi * 2).abs()
+        : 0.80 + 0.20 * math.sin(value * math.pi * 2).abs();
     canvas.drawCircle(
       Offset(424 * s, 272 * s),
       17 * s * dotPulse,
@@ -181,4 +178,3 @@ class _EchoPainter extends CustomPainter {
       old.color != color ||
       old.accent != accent;
 }
-
