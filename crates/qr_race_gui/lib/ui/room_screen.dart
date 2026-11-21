@@ -225,6 +225,14 @@ class _RoomScreenState extends State<RoomScreen> {
           ],
         ),
       );
+    } on ArgumentError catch (_) {
+      // buildConnectLink refuses an unpinned HTTPS link to a local address.
+      // Web clients accept self-signed certs in the browser and therefore have
+      // no fingerprint, so this is a reachable setup, not a programmer error.
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('当前连接未填写证书指纹，无法生成邀请链接。请返回连接页填写后重试。')),
+      );
     } on ApiException catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)

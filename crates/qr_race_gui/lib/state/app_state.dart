@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../api/api_client.dart';
@@ -107,20 +108,35 @@ class AppState extends ChangeNotifier {
     required String server,
     required String token,
     String? fingerprint,
+
+    /// Test seam; production always uses the platform transport.
+    http.Client? httpClient,
   }) async {
     busy = true;
     error = null;
     notifyListeners();
+    final previous = api;
+    ApiClient? client;
     try {
-      final client = ApiClient(baseUrl: server, fingerprint: fingerprint);
+      client = ApiClient(
+        baseUrl: server,
+        fingerprint: fingerprint,
+        httpClient: httpClient,
+      );
       final auth = await client.authenticate(token: token);
       api = client;
       session = auth;
       _server = server;
       _token = token;
       _fingerprint = fingerprint;
+      // Only drop the old transport once the new session is confirmed, so a
+      // failed reconnect leaves the still-working session usable.
+      previous?.close();
       return true;
     } catch (e) {
+      // The freshly built client never became the session; close it so a
+      // failed attempt does not leak its HttpClient and idle connections.
+      client?.close();
       error = _describe(e);
       return false;
     } finally {
