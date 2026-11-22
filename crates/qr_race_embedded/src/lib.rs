@@ -179,7 +179,14 @@ impl EmbeddedServer {
                 Err(error)
             }
             Err(error) => {
-                let _ = join.join();
+                // The 5s receive timeout is pointless if we then block forever
+                // joining a thread stuck inside TLS generation or file IO.
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = join.join();
+                    let _ = tx.send(());
+                });
+                let _ = rx.recv_timeout(Duration::from_secs(1));
                 Err(format!("server did not start: {error}"))
             }
         }

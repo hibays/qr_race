@@ -14,7 +14,14 @@ impl GrayFrame {
         if width == 0 || height == 0 {
             return Err(ScanError::EmptyFrame);
         }
-        let expected = width as usize * height as usize;
+        // u32 * u32 fits in u64; converting to usize can still fail on 32-bit
+        // targets, which is a frame-size error rather than an overflow panic.
+        let Ok(expected) = usize::try_from(u64::from(width) * u64::from(height)) else {
+            return Err(ScanError::FrameSize {
+                expected: usize::MAX,
+                actual: data.len(),
+            });
+        };
         if data.len() != expected {
             return Err(ScanError::FrameSize {
                 expected,

@@ -71,8 +71,11 @@ $env:ORT_DYLIB_PATH = "D:\Belong\Case\qr_race\.refs\ort129-root\lib\onnxruntime.
 cargo test --workspace --locked
 ```
 
-Without `ORT_DYLIB_PATH`, tests that load `models/detect.onnx` and
-`models/sr.onnx` fail with `Unsupported model IR version`.
+Without `ORT_DYLIB_PATH`, `ort`'s dynamic loader can pick up an older system
+DLL (for example `C:\Windows\System32\onnxruntime.dll`) and tests that load
+`models/detect.onnx` / `models/sr.onnx` fail with `Unsupported model IR version`.
+The `.refs/ort/win131` copy also works; the repository standardizes on 1.29 for
+builds. `scripts/verify.ps1` exports the path automatically.
 
 ## 4. Build the Rust workspace
 

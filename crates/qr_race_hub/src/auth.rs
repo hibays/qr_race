@@ -109,7 +109,13 @@ impl AuthService {
         self
     }
 
+    /// Sets the number of TOTP digits. RFC 4226 codes with more than nine
+    /// digits do not fit in the `u32` used by the HOTP calculation.
+    ///
+    /// # Panics
+    /// Panics if `digits` is not in `6..=9`.
     pub fn with_digits(mut self, digits: u32) -> Self {
+        assert!((6..=9).contains(&digits), "TOTP digits must be 6..=9");
         self.digits = digits;
         self
     }
@@ -157,6 +163,12 @@ impl AuthService {
         Ok(())
     }
 
+    /// Number of provisioned accounts, including guests.
+    #[must_use]
+    pub fn account_count(&self) -> usize {
+        self.accounts.len()
+    }
+
     /// True when this account carries the server-governance flag.
     pub fn is_admin(&self, user_id: &UserId) -> bool {
         self.accounts
@@ -190,7 +202,7 @@ impl AuthService {
             id: format!("s-{}", hex(&random_bytes::<32>())),
             user_id: account.user_id.clone(),
             created_at_ms: now,
-            expires_at_ms: now + self.session_ttl_ms,
+            expires_at_ms: now.saturating_add(self.session_ttl_ms),
         })
     }
 

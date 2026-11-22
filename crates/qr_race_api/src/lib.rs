@@ -6,9 +6,10 @@ mod error;
 mod routes;
 mod ws;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
 
 use axum::Router;
 use axum::routing::{get, post};
@@ -18,6 +19,18 @@ use tokio::sync::broadcast;
 use tower_http::cors::CorsLayer;
 
 use crate::error::ApiError;
+
+/// Hard caps on in-memory credentials. Expiry is enforced on use
+/// (`session_user` / `consume_ticket`); the maps are swept for expired entries
+/// only when they reach the cap, so a busy client cannot grow either without
+/// limit while the common path stays O(1).
+const MAX_SESSIONS: usize = 4096;
+const MAX_TICKETS: usize = 4096;
+/// A room that never gets an event socket is closed after this grace period;
+/// otherwise abandoned rooms would fill `MAX_ACTIVE_ROOMS` permanently. Only
+/// rooms that were lit/entered are scheduled — dark inventory rooms are meant
+/// to be activated later and are not swept.
+const ROOM_IDLE_GRACE: Duration = Duration::from_secs(300);
 
 /// A one-shot ticket for the WebSocket upgrade. Browsers cannot set an
 /// Authorization header on a WebSocket, and a session id in a URL would leak
@@ -37,7 +50,12 @@ pub struct AppState {
     auth: Mutex<AuthService>,
     hub: Mutex<Hub>,
     sessions: RwLock<HashMap<String, Session>>,
+    /// (expires_at_ms, session id) index so eviction at the cap can pick the
+    /// session closest to expiry in O(log n) instead of scanning the map.
+    session_expiry: Mutex<BTreeSet<(u64, String)>>,
     tickets: Mutex<HashMap<String, WsTicket>>,
+    /// Same index for tickets; `consume_ticket` removes the exact key in O(log n).
+    ticket_expiry: Mutex<BTreeSet<(u64, String)>>,
     events: Mutex<HashMap<RoomAddress, broadcast::Sender<RoomEvent>>>,
     room_sockets: Mutex<HashMap<RoomAddress, RoomPresence>>,
     next_socket: AtomicU64,
@@ -55,7 +73,9 @@ impl AppState {
             auth: Mutex::new(AuthService::new(clock.clone())),
             hub: Mutex::new(hub),
             sessions: RwLock::new(HashMap::new()),
+            session_expiry: Mutex::new(BTreeSet::new()),
             tickets: Mutex::new(HashMap::new()),
+            ticket_expiry: Mutex::new(BTreeSet::new()),
             events: Mutex::new(HashMap::new()),
             room_sockets: Mutex::new(HashMap::new()),
             next_socket: AtomicU64::new(1),
@@ -64,6 +84,13 @@ impl AppState {
     }
 
     pub fn room_socket_opened(&self, address: &RoomAddress, generation: u64) -> Option<u64> {
+        // Validate against the hub while holding its lock: an idle cleanup must
+        // not close the room between this check and the presence registration.
+        // Lock order here and in `close_room_if_idle` is hub -> room_sockets.
+        let hub = self.hub.lock().expect("hub lock");
+        if hub.room_epoch(address) != Some(generation) {
+            return None;
+        }
         let socket_id = self.next_socket.fetch_add(1, Ordering::Relaxed);
         let mut sockets = self.room_sockets.lock().expect("room sockets lock");
         let Some(presence) = sockets.get_mut(address) else {
@@ -85,6 +112,37 @@ impl AppState {
         }
         presence.sockets.insert(socket_id);
         Some(socket_id)
+    }
+
+    /// Closes a room that acquired no live socket during its grace period.
+    /// A socket that connected and left has already closed it via
+    /// `room_socket_closed`, and a recreated room has a different generation.
+    pub fn close_room_if_idle(&self, address: &RoomAddress, generation: u64) {
+        let mut hub = self.hub.lock().expect("hub lock");
+        if hub.room_epoch(address) != Some(generation) {
+            return;
+        }
+        // Check presence while the hub is still locked, matching the lock
+        // order of `room_socket_opened`. A socket that registers after this
+        // check sees the new epoch and refuses the connection.
+        if self.room_is_live(address) {
+            return;
+        }
+        let _ = hub.close_room(address);
+        self.events.lock().expect("events lock").remove(address);
+    }
+
+    /// Schedules the idle-room cleanup for a freshly created room.
+    pub fn schedule_idle_cleanup(self: &Arc<Self>, address: &RoomAddress) {
+        let Some(generation) = self.room_epoch(address) else {
+            return;
+        };
+        let state = self.clone();
+        let address = address.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(ROOM_IDLE_GRACE).await;
+            state.close_room_if_idle(&address, generation);
+        });
     }
 
     /// Drops one socket. A socket from an older incarnation of the same address
@@ -173,11 +231,64 @@ impl AppState {
         Ok(session.user_id)
     }
 
+    /// Stores a freshly issued session. At the cap, expired sessions are
+    /// removed first; if still full, the one closest to expiry is evicted.
+    pub(crate) fn store_session(&self, session: Session) {
+        let mut sessions = self.sessions.write().expect("sessions lock");
+        let mut expiry = self.session_expiry.lock().expect("session expiry lock");
+        if sessions.len() >= MAX_SESSIONS {
+            let now = self.now_ms();
+            while expiry
+                .iter()
+                .next()
+                .is_some_and(|(expires_at_ms, _)| *expires_at_ms <= now)
+            {
+                let (_, id) = expiry.pop_first().expect("peeked entry");
+                sessions.remove(&id);
+            }
+            while sessions.len() >= MAX_SESSIONS {
+                let Some((_, id)) = expiry.pop_first() else {
+                    break;
+                };
+                sessions.remove(&id);
+            }
+        }
+        expiry.insert((session.expires_at_ms, session.id.clone()));
+        sessions.insert(session.id.clone(), session);
+    }
+
+    /// Number of provisioned accounts, used to cap guest invitations.
+    pub(crate) fn account_count(&self) -> usize {
+        self.auth.lock().expect("auth lock").account_count()
+    }
+
     /// Issues a single-use ticket for a WebSocket upgrade.
     pub(crate) fn issue_ticket(&self, user_id: UserId) -> (String, u64) {
         let ticket = generate_token();
-        let expires_at_ms = self.now_ms() + 60_000;
-        self.tickets.lock().expect("ticket lock").insert(
+        let now = self.now_ms();
+        let expires_at_ms = now.saturating_add(60_000);
+        let mut tickets = self.tickets.lock().expect("ticket lock");
+        let mut expiry = self.ticket_expiry.lock().expect("ticket expiry lock");
+        // Same lazy pruning as sessions: expiry is enforced in `consume_ticket`,
+        // so the sweep is only needed once the cap is reached.
+        if tickets.len() >= MAX_TICKETS {
+            while expiry
+                .iter()
+                .next()
+                .is_some_and(|(expires_at_ms, _)| *expires_at_ms <= now)
+            {
+                let (_, id) = expiry.pop_first().expect("peeked entry");
+                tickets.remove(&id);
+            }
+            while tickets.len() >= MAX_TICKETS {
+                let Some((_, id)) = expiry.pop_first() else {
+                    break;
+                };
+                tickets.remove(&id);
+            }
+        }
+        expiry.insert((expires_at_ms, ticket.clone()));
+        tickets.insert(
             ticket.clone(),
             WsTicket {
                 user_id,
@@ -190,12 +301,15 @@ impl AppState {
     /// Consumes a ticket. Consumption happens before the expiry check, so an
     /// expired ticket cannot be tried twice either.
     pub(crate) fn consume_ticket(&self, ticket: &str) -> Result<UserId, ApiError> {
-        let entry = self
-            .tickets
+        let entry = {
+            let mut tickets = self.tickets.lock().expect("ticket lock");
+            tickets.remove(ticket)
+        }
+        .ok_or_else(|| ApiError::Unauthorized("unknown or used ticket".into()))?;
+        self.ticket_expiry
             .lock()
-            .expect("ticket lock")
-            .remove(ticket)
-            .ok_or_else(|| ApiError::Unauthorized("unknown or used ticket".into()))?;
+            .expect("ticket expiry lock")
+            .remove(&(entry.expires_at_ms, ticket.to_string()));
         if self.now_ms() >= entry.expires_at_ms {
             return Err(ApiError::Unauthorized("ticket expired".into()));
         }
@@ -330,6 +444,141 @@ mod tests {
 
         state.room_socket_closed(&address, new_epoch, new_socket);
         assert!(!state.hub.lock().expect("hub").room_exists(&address));
+    }
+
+    #[test]
+    fn an_idle_room_without_sockets_is_closed() {
+        let state = AppState::new(Arc::new(ManualClock::new(0)));
+        let address = address();
+        let epoch = {
+            let mut hub = state.hub.lock().expect("hub");
+            hub.create_room(address.clone(), UserId("u-1".into()))
+                .unwrap();
+            hub.room_epoch(&address).unwrap()
+        };
+        state.close_room_if_idle(&address, epoch);
+        assert!(!state.hub.lock().expect("hub").room_exists(&address));
+    }
+
+    #[test]
+    fn an_idle_cleanup_keeps_a_room_with_a_live_socket() {
+        let state = AppState::new(Arc::new(ManualClock::new(0)));
+        let address = address();
+        let epoch = {
+            let mut hub = state.hub.lock().expect("hub");
+            hub.create_room(address.clone(), UserId("u-1".into()))
+                .unwrap();
+            hub.room_epoch(&address).unwrap()
+        };
+        let socket = state.room_socket_opened(&address, epoch).unwrap();
+        state.close_room_if_idle(&address, epoch);
+        assert!(state.hub.lock().expect("hub").room_exists(&address));
+        state.room_socket_closed(&address, epoch, socket);
+        assert!(!state.hub.lock().expect("hub").room_exists(&address));
+    }
+
+    #[test]
+    fn an_idle_cleanup_ignores_a_recreated_room() {
+        let state = AppState::new(Arc::new(ManualClock::new(0)));
+        let address = address();
+        let host = UserId("u-1".into());
+        let old_epoch = {
+            let mut hub = state.hub.lock().expect("hub");
+            hub.create_room(address.clone(), host.clone()).unwrap();
+            hub.room_epoch(&address).unwrap()
+        };
+        {
+            let mut hub = state.hub.lock().expect("hub");
+            hub.close_room(&address).unwrap();
+            hub.create_room(address.clone(), host).unwrap();
+        }
+        state.close_room_if_idle(&address, old_epoch);
+        assert!(state.hub.lock().expect("hub").room_exists(&address));
+    }
+
+    #[test]
+    fn at_the_cap_the_session_closest_to_expiry_is_evicted() {
+        let state = AppState::new(Arc::new(ManualClock::new(0)));
+        let user = UserId("u-cap".into());
+        for i in 0..MAX_SESSIONS {
+            state.store_session(Session {
+                id: format!("s-{i}"),
+                user_id: user.clone(),
+                created_at_ms: 0,
+                expires_at_ms: 1_000 + i as u64,
+            });
+        }
+        assert!(state.session_user("s-0").is_ok());
+
+        state.store_session(Session {
+            id: "s-new".into(),
+            user_id: user.clone(),
+            created_at_ms: 0,
+            expires_at_ms: 999_999,
+        });
+
+        assert!(state.session_user("s-0").is_err(), "oldest expiry evicted");
+        assert!(state.session_user("s-1").is_ok());
+        assert!(state.session_user("s-new").is_ok());
+    }
+
+    #[test]
+    fn ticket_eviction_and_consumption_keep_the_expiry_index_in_sync() {
+        let state = AppState::new(Arc::new(ManualClock::new(1_000)));
+        let user = UserId("u-cap".into());
+        for _ in 0..MAX_TICKETS {
+            state.issue_ticket(user.clone());
+        }
+        let oldest = state
+            .ticket_expiry
+            .lock()
+            .expect("ticket expiry")
+            .iter()
+            .next()
+            .unwrap()
+            .clone();
+        state.issue_ticket(user.clone());
+        assert!(
+            !state
+                .tickets
+                .lock()
+                .expect("tickets")
+                .contains_key(&oldest.1)
+        );
+        assert_eq!(state.tickets.lock().expect("tickets").len(), MAX_TICKETS);
+        assert_eq!(
+            state.ticket_expiry.lock().expect("ticket expiry").len(),
+            MAX_TICKETS
+        );
+
+        let (ticket, _) = state.issue_ticket(user);
+        state.consume_ticket(&ticket).expect("fresh ticket");
+        assert_eq!(
+            state.tickets.lock().expect("tickets").len(),
+            MAX_TICKETS - 1
+        );
+        assert_eq!(
+            state.ticket_expiry.lock().expect("ticket expiry").len(),
+            MAX_TICKETS - 1
+        );
+    }
+
+    #[test]
+    fn a_socket_cannot_register_for_a_closed_room() {
+        let state = AppState::new(Arc::new(ManualClock::new(0)));
+        let address = address();
+        let epoch = {
+            let mut hub = state.hub.lock().expect("hub");
+            hub.create_room(address.clone(), UserId("u-1".into()))
+                .unwrap();
+            hub.room_epoch(&address).unwrap()
+        };
+        {
+            let mut hub = state.hub.lock().expect("hub");
+            hub.close_room(&address).unwrap();
+        }
+        assert!(state.room_socket_opened(&address, epoch).is_none());
+        assert!(!state.room_is_live(&address));
     }
 
     #[test]

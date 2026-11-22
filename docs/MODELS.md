@@ -52,8 +52,10 @@ for the detector heads, or a comparison against an OpenCV 4 environment.
 - `crates/qr_race_wechat/src/pipeline` equivalent modules: detector, scale,
   decodermgr, wechat_qrcode.
 - `src/backend/ort.rs` (native); `src/backend/lele.rs` (WASM direction).
-- Android packages `libonnxruntime.so` per ABI under `jniLibs/<abi>/`; desktop
-  uses AOT-generated Rust so no ONNX runtime DLL is shipped.
+- Android packages `libonnxruntime.so` per ABI under `jniLibs/<abi>/`; the
+  default desktop build ships `onnxruntime.dll` next to the executable and uses
+  the same `ort` backend. The `lele` AOT path is the WASM direction, not the
+  default desktop build.
 
 ## License
 

@@ -482,4 +482,3 @@ pub fn take_decode_stage_us() -> (u64, u64, u64, u64, u64) {
         DEC_LAST_H.load(Relaxed),
     )
 }
-

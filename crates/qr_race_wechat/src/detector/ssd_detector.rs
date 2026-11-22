@@ -172,5 +172,3 @@ pub fn take_stage_us() -> (u64, u64, u64, u64, u64, u64) {
         STAGE_INPUT_H.load(Relaxed),
     )
 }
-
-

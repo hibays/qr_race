@@ -36,12 +36,10 @@ docs/PERF.md                   实测与解读（含相机采集数据）
 docs/ARCHITECTURE.md           客户端/相机/服务端/身份/动态码数据流与实测取舍
 docs/VENDORED.md               cvlite 的 vendored 来源与构建状态
 docs/PROMPT_CLOSURE.md        PROMPT.md 分层收尾清单、门禁与剩余缺口
-docs/MODELS.md                 WeChat Caffe → ONNX：转换、验证与推理接入计划
+docs/MODELS.md                 WeChat Caffe → ONNX：转换、验证与推理接入
 docs/EXTENSIONS.md             扩展点说明（不含 Python/模组运行时）
 docs/WASM.md                   zxing-wasm 浏览器扫码与 WebP 二维码
 docs/VERIFICATION.md           最终审计：门禁、功能证据与已知缺口
-docs/ARCHITECTURE.md           客户端/相机/服务端/身份/动态码数据流与实测取舍
-docs/MODELS.md                 WeChat Caffe → ONNX：转换、验证与推理接入计划
 models/                        sr.onnx / detect.onnx（Apache-2.0，见 models/README.md）
 tools/qr_bench.html            手工双码测试台（浏览器打开，用手机拍屏幕）
 .refs/                         gitignored 的参考副本（WeChat 权重、wxscan）
@@ -50,7 +48,7 @@ tools/qr_bench.html            手工双码测试台（浏览器打开，用手�
 ## 鉴权与房间
 
 - 用户由运营方 provision 出 bearer token；连接只校验 token，session 默认 12 小时。TOTP 已从产品流程移除。
-- 连续 5 次错误 token 会把账户锁定 60 秒（返回 `429`），成功登录后计数清零。
+- token 只用于鉴权，没有失败计数；连续 5 次**错误的 TOTP code**（仅 legacy `code` 登录路径）才会把账户锁定 60 秒（返回 `429`），成功验证后计数清零。
 - 房间状态机在 `qr_race_hub`：建暗房 → 点亮 → 加入 → 房主设副房主 → 房主或副房主发布接力；每次变更返回 `RoomEvent` 供传输层广播。
 - 只有房主与副房主能发布接力；成员能看房间快照（谁在、什么身份、谁刚扫过），但发布会被拒绝。
 - 暗房只有房主能进；成员必须等房间点亮。
@@ -79,8 +77,8 @@ tools/qr_bench.html            手工双码测试台（浏览器打开，用手�
 - **2K/彩色**：Android 请求 2560×1440（按设备能力回退），Camera2 传 Y/U/V，Rust 用 `yuv` 的 SIMD 内核转 RGB；预览直接用 Flutter Texture，不经过 JPEG/旋转拷贝；
 - **可切换后端**：扫码页可在混合 / 仅 zxing-cpp / 微信 CNN 间切换，FFI 走 `qr_scanner_start_backend`；Android 与桌面都导出该入口；
 - **完整取景**：相机按传感器比例 `BoxFit.contain` 显示全部画面（黑边而不是裁掉边缘），结果面板悬浮在底部；多码时每个码都有命中框和内容气泡，并显示“已广播到房间/广播中/离线”。
-- **CNN**：fast miss 后进入 WeChat 检测器（384×384），候选框回全分辨率 crop，再由 zxing-cpp 解码；小 crop 按需跑 SR；
-- **远码**：每第 4 次 CNN 把画面切成 2×2 重叠块，各送 384 检测，保留小模块；
+- **CNN**：fast miss 后进入 WeChat 检测器（384×384），候选框回全分辨率 crop，再由 zxing-cpp 解码；小 crop 按需跑 SR；当前 `CNN_FRAME_INTERVAL = 1`，即 miss 时每帧都跑检测；
+- **远码**：每第 128 帧（`frame_seq.is_multiple_of(128)`）改用 768 目标的 2×2 重叠分块检测，保留小模块；
 - **后端与扫描**：Android/桌面统一 `ort` rc15 + ORT 1.29；`qr_race_pipeline` 统一编排 zxing 全帧解码与 CNN 仅检测/超分，CNN 命中框再交给 zxing 解码；真机 OPD2413 快路径 **9.3–11.4ms**、p95 **22.8–27.5ms**，CNN 8–9ms；lele 作为 `qr_race_detect_lele` WASM 检测器接入 Web；后端矩阵与 crate 拆分计划见 [docs/BACKENDS.md](docs/BACKENDS.md)；
 - **帧不进 Dart**：Camera2 Y 平面经 JNI 进 Rust，Dart 只轮询命中和统计。
 
@@ -118,16 +116,18 @@ Android 构建需要接受 SDK licenses（`flutter doctor --android-licenses`）
 ## 房间、配对码与服务器设置
 
 - 房间按固定场馆库存快速选择：西京 Z 区 A–H 级 1–5 层 01–09；东京 A/B 区 1A–6B 级 1–6 层 01–09。
-- PIN 是独立路径：房主输入 4 位 PIN 即自动分配固定房间并点亮，成员输入同一 PIN 即进入；地址选择/创建仍保留，但不再携带 PIN。
+- PIN 是独立路径：房主输入 4 位 PIN 即分配合成地址 `南极<pin>` 并点亮，成员输入同一 PIN 即进入；不消耗地理库存房间。地址选择/创建仍保留，但不再携带 PIN。
 - 服务器地址与证书指纹保存在本机；大厅设置页可修改，token 不落盘。
 - 采集候选框会回传 Camera2：候选过小时自动数字变焦，并把 AF/AE 区域设到候选框；预览 overlay 同时做自动定位。
 - 相机预览用 Flutter Texture 零拷贝显示；框选通过原生 `SurfaceTexture.getTransformMatrix()` 投到同一坐标系（含 Y 轴翻转），并加了矩阵投影回归测试。4:3 1920×1440 输入，默认全画幅。
 
-## 持久化
+## 持久化与进程内状态
 
-- `database` 配置指向 SQLite 文件；房间（成员、角色、加入密码哈希）与接力写穿到库，重启后原样恢复，接力 id 继续增长（不会重号）。
-- 账号仍由运营方的 config 文件提供（token 不落库）；session 与 WS 订阅是进程内状态，重启后重新登录即可。
-- 冒烟验证（真实进程）：建房 → 点亮 → 发布接力 → 停服 → 重启 → `GET /v1/room` 返回 `lit=true` 且接力字节逐字节一致。
+- `database` 配置指向 SQLite 文件，里面只有 `rooms`（成员、角色、加入密码哈希）和 `room_pins` 两张表；**接力条目从不落库**。
+- 服务启动时 `Hub::with_store` 会调用 `clear_rooms()` 清空这两张表：房间是“有活跃事件 socket 才存在”的进程内状态，重启后不恢复，避免崩溃残留占住地址/PIN。账号由运营方的 config 文件提供（token 不落库）；session、WS 订阅、接力都是进程内状态，重启后重新登录、重新建房。
+- 房间布局：最后一条 WS 断开即删除房间/接力/PIN；从未接入过 socket 的房间在 5 分钟后由空闲清理任务删除（暗房不参与空闲清理，留给后续点亮）。大厅只列出有 live socket 的点亮房间。
+- 上限：每房最多 64 条接力 / 256 KB payload，最多 512 个活跃房间；session 与 WS ticket 各最多 4096 个，过期项到达上限时淘汰。
+- 冒烟验证（真实进程）：建房 → 点亮 → 发布接力 → 停服 → 重启后需重新建房；房间与接力不跨重启恢复。
 
 ## HTTPS（自签名）
 
@@ -150,6 +150,10 @@ Android 构建需要接受 SDK licenses（`flutter doctor --android-licenses`）
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all -- --check
+
+# ONNX 测试需要显式指定动态库：系统里若装有旧版 onnxruntime.dll，
+# ort 的 load-dynamic 会先加载它并以 “Unsupported model IR version” 失败。
+$env:ORT_DYLIB_PATH = ".refs\ort129-root\lib\onnxruntime.dll"
 
 # 给用户签 token（把输出的 JSON 行贴进 config.json 的 accounts）
 cargo run -q -p qr_race_server -- provision --user host-a
@@ -243,11 +247,11 @@ Windows x64，`--release`，合成干净帧，未接入 CNN 检测器（耗时�
 - [x] M7 Flutter 房主流程：创建并点亮房间、暗房提示、副房主升降级
 - [x] M8 原生扫描会话 FFI（cdylib）：start / stop / state / preview，帧不进 Dart
 - [x] M9 Flutter 扫码页：Texture 相机预览 + 命中框/气泡 + 一键发布接力
-- [x] M10 SQLite 持久化：房间/成员/角色/接力跨重启恢复
+- [x] M10 SQLite 持久化：房间/成员/角色/PIN 映射落库，启动时清空（接力与 session 始终为进程内状态）
 - [x] M11 粗到精扫描：金字塔检测 → 裁剪解码（并行）+ 按需双线性超分
-- [x] M12 Flutter Web 构建通过（wasm dry-run）+ API CORS；扫码页在 Web 上明确提示未接入
-- [x] M13 wasm 扫描内核编译通过 + C ABI（帧内存由 JS 写入，JSON 命中读出）
-- [x] M14 wasm 扫码在 Node 验证通过（1280×720 约 18–22ms）+ Flutter Web 相机 → wasm 扫码接入
+- [x] M12 Flutter Web 构建通过 + API CORS；Web 扫码现由 zxing-wasm 提供，见 [docs/WASM.md](docs/WASM.md)
+- [x] M13 早期 Rust wasm 扫描内核曾编译通过 + C ABI（**历史项**：该内核已移除，现由 vendored zxing-wasm 替代，见 [docs/WASM.md](docs/WASM.md)）
+- [x] M14 早期 wasm 扫码曾在 Node 验证（1280×720 约 18–22ms）；**历史数据**，现行 Web 链路为 zxing-wasm
 - [x] M15 内置自签名 HTTPS：首次生成/复用证书，HTTP 仍可用
 - [x] M16 浏览器相机 → wasm 扫码端到端（Edge headless 假摄像头，扫描 ~1.8ms）
 - [x] M17 扩展点收敛：核心 trait/事件/协议可替换；不实现 Python 模组运行时

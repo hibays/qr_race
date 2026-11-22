@@ -216,6 +216,10 @@ curl -I 'http://<PUBLIC_HOST>:5244/p/Shared/...apk?sign=...'
   duplicate.
 - Active members keep a room alive without a new code; an empty room does not
   linger for a 60 s timeout.
+- A room that was lit/entered but never received an event socket is swept after
+  a 300-second idle grace period. Dark inventory rooms are not swept. A server
+  restart also clears rooms and PINs (`Hub::with_store` clears the SQLite tables
+  on startup); relays are never persisted.
 
 ## 10. Operational checks
 

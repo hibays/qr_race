@@ -43,15 +43,20 @@ carry it percent-encoded as UTF-8.
 
 | Method | Path | Body | Result |
 |---|---|---|---|
-| `POST` | `/v1/rooms` | `{ "address": "东京A区1B级103房" }` | `201` + structured address; `409` if it exists |
-| `GET` | `/v1/lobby` | — | `{ "rooms": [ { address, label, host, member_count } ] }` |
+| `GET` | `/v1/health` | — | `200` `ok` (no auth) |
+| `POST` | `/v1/rooms` | `{ "address": "东京A区1B级103房", "pin"?: "1234" }` | `201` + structured address; `409` if it exists |
+| `POST` | `/v1/rooms/open` | `{ "address": "…", "pin"?: "1234" }` | `200` + room view + `ticket`; create/reopen, light, join in one round trip |
+| `GET` | `/v1/lobby` | — | `{ "rooms": [ { address, label, host, member_count } ] }` (lit rooms with a live socket only) |
 | `GET` | `/v1/room?address=…` | — | room view (below) |
+| `POST` | `/v1/room/enter?address=…` | — | `200` + room view + `ticket`; join and return the first snapshot |
+| `POST` | `/v1/room/guest?address=…` | — | `200` + `{ user_id, token }`; host only, max 2048 guests per process |
 | `POST` | `/v1/room/light?address=…` | — | `204`; host only |
 | `POST` | `/v1/room/join?address=…` | — | `204`; room must be lit (host excepted) |
 | `POST` | `/v1/room/leave?address=…` | — | `204`; the host cannot leave |
 | `POST` | `/v1/room/promote?address=…` | `{ "target": "user-id" }` | `204`; host only |
 | `POST` | `/v1/room/demote?address=…` | `{ "target": "user-id" }` | `204`; host only |
-| `POST` | `/v1/room/relay?address=…` | `{ "kind": "text", "payload_b64": "…" }` | `200` + relay; host/co-host only |
+| `POST` | `/v1/room/relay?address=…` | `{ "kind": "text", "payload_b64": "…", "compression"?: "none" }` | `200` + relay; host/co-host only; payload ≤ 16 KiB |
+| `POST` | `/v1/room/relay/heartbeat?address=…` | `{ "hash": "<24 lowercase hex>" }` | `200` + `{ relay, created_at_ms }`; refresh a relay without re-uploading |
 | `GET` | `/v1/room/events?address=…` | — | WebSocket event stream |
 
 `kind` is one of `text`, `url`, `json`, `binary`. `compression` defaults to
@@ -76,6 +81,7 @@ carry it percent-encoded as UTF-8.
       "publisher": "host-a",
       "kind": "text",
       "compression": "none",
+      "hash": "d1e2f3a4b5c6d7e8f9a0b1c2",
       "created_at_ms": 1700000000000,
       "payload_b64": "cmVsYXktYnl0ZXM="
     }
@@ -87,8 +93,16 @@ carry it percent-encoded as UTF-8.
 scanned and may be tapped to relay onward. `role` is `host`, `co_host` or
 `member`.
 
-A room keeps its newest 64 relays in memory; older ones are dropped. A client
-that was disconnected must re-fetch `GET /v1/room` after a gap.
+A room keeps its newest 64 relays / 256 KiB of payload in memory; older ones
+are dropped and relays expire 40 seconds after their last publish or heartbeat.
+A client that was disconnected must re-fetch `GET /v1/room` after a gap.
+
+A room exists only while it has a live event socket: the last socket close
+deletes the room, its relays and its PIN. A room that was lit/entered but never
+received a socket is deleted after a 300-second idle grace period. Dark rooms
+created by `POST /v1/rooms` are not swept — they stay available for later
+`POST /v1/room/light`. Rooms are process-local: a restart clears them (and the
+SQLite `rooms`/`room_pins` tables) even when `database` is configured.
 
 ## Events (WebSocket)
 
@@ -101,9 +115,10 @@ frame:
 ```
 
 Types: `room_created`, `room_lit`, `member_joined`, `member_left`,
-`role_changed`, `relay_published`. A client that lags is
-skipped forward by the server; it must re-sync with `GET /v1/room` when it sees
-a gap.
+`role_changed`, `relay_published`, `relay_seen`. `relay_seen` carries
+`{ "relay": "r-…", "created_at_ms": … }` and is emitted by the heartbeat route.
+A client that lags is silently skipped forward by the server; it must re-sync
+with `GET /v1/room` when it sees a gap.
 
 ## Status codes
 
@@ -114,10 +129,10 @@ a gap.
 | `403` | authenticated but not allowed (member publishing, non-participant view, non-host control) |
 | `404` | unknown room |
 | `409` | room exists, room not lit, already lit, host trying to leave, duplicate co-host |
-| `429` | too many failed token attempts; the account is locked for a minute |
+| `429` | too many failed TOTP code attempts on the legacy `code` path; the account is locked for 60 seconds |
 
-A wrong token counts toward the 5-attempt/60-second lock; a successful login
-clears the counter.
+Token-only login does not count failures. Five wrong TOTP codes in a row return
+`429`; a successful code verification clears the counter.
 
 ## Config
 
@@ -133,11 +148,13 @@ The server reads a config file:
 }
 ```
 
-`database` is optional: omit it for an in-memory server (tests, demos). When set,
-rooms and relays survive a restart. Accounts always come from this file, and
-sessions are in-memory either way — after a restart the client authenticates
-again with the same token. The optional `totp_secret` field is legacy only; the
-UI never asks for a code.
+`database` is optional: omit it for a fully in-memory server (tests, demos).
+When set, SQLite holds `rooms` (members/roles/join-secret hash) and `room_pins`,
+but the server **clears both tables on startup** because rooms are tied to live
+sockets. Relays, sessions and WS tickets are always in-memory. Accounts come
+from this file; after a restart the client authenticates again with the same
+token and recreates the room. The optional `totp_secret` field is legacy only;
+the UI never asks for a code.
 
 `tls` is optional. When present the server speaks HTTPS; if `cert` and `key` both
 do not exist it generates a self-signed pair (valid for `hosts`, defaulting to
@@ -170,7 +187,7 @@ trusted network.
 The PIN path is independent of the address path: a host starts a room with only a
 PIN, and a member enters it with only the same PIN.
 
-- `POST /v1/rooms/start-by-pin` body `{ "pin": "1234" }`: returns `{ "address": "...", "created": true|false }`. If the PIN is unused the server allocates the first free fixed-inventory room, creates and lights it, and sets the PIN. If the PIN already exists it returns that room.
+- `POST /v1/rooms/start-by-pin` body `{ "pin": "1234" }`: returns `{ "address": "...", "created": true|false }`. If the PIN is unused the server creates and lights the synthetic address `南极1234` (`Capital::Antarctica` namespace — no geographic inventory is consumed) and binds the PIN to it. If the PIN already exists it returns that room.
 - `POST /v1/rooms/pin` body `{ "address": "...", "pin": "1234" }` changes the PIN of an existing room (host only).
 - `GET /v1/room/by-pin?pin=1234` resolves a PIN without creating anything.
 

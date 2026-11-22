@@ -175,4 +175,3 @@ impl Decoder for ZxingDecoder {
         "zxing-cpp"
     }
 }
-

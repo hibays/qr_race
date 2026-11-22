@@ -400,7 +400,7 @@ impl Hub {
             }]);
         }
 
-        self.next_relay += 1;
+        self.next_relay = self.next_relay.saturating_add(1);
         let relay = RelayEntry::new(
             format!("r-{}", self.next_relay),
             address.clone(),
@@ -489,14 +489,19 @@ impl Hub {
             .chain(room.co_hosts.iter())
             .chain(room.members.iter());
         let members = users
-            .map(|user| MemberView {
-                user: user.clone(),
-                role: room.role_of(user).expect("every participant has a role"),
-                last_relay: relays
-                    .iter()
-                    .filter(|relay| &relay.publisher == user)
-                    .max_by_key(|relay| relay.created_at_ms)
-                    .map(|relay| relay.id.clone()),
+            .filter_map(|user| {
+                // `Room` has public fields, so callers can construct a room
+                // whose membership sets overlap. Skip such entries rather
+                // than panicking while rendering a room view.
+                room.role_of(user).map(|role| MemberView {
+                    user: user.clone(),
+                    role,
+                    last_relay: relays
+                        .iter()
+                        .filter(|relay| &relay.publisher == user)
+                        .max_by_key(|relay| relay.created_at_ms)
+                        .map(|relay| relay.id.clone()),
+                })
             })
             .collect();
 

@@ -341,20 +341,29 @@ fn now_ms() -> u64 {
 /// Converts tightly packed YUV_420_888 planes to RGB with imazen `zenyuv`'s
 /// SIMD kernels (AVX2 / NEON / WASM dispatch).
 fn yuv_to_rgb_into(y: &[u8], u: &[u8], v: &[u8], width: usize, height: usize, rgb: &mut [u8]) {
+    // Widths arrive from JNI as i32; never let a truncating cast create a
+    // smaller stride than the plane the converter will read.
+    let (Ok(width_u32), Ok(height_u32), Ok(rgb_stride)) = (
+        u32::try_from(width),
+        u32::try_from(height),
+        u32::try_from(width.saturating_mul(3)),
+    ) else {
+        return;
+    };
     let image = yuv::YuvPlanarImage {
         y_plane: y,
-        y_stride: width as u32,
+        y_stride: width_u32,
         u_plane: u,
-        u_stride: (width / 2) as u32,
+        u_stride: width_u32 / 2,
         v_plane: v,
-        v_stride: (width / 2) as u32,
-        width: width as u32,
-        height: height as u32,
+        v_stride: width_u32 / 2,
+        width: width_u32,
+        height: height_u32,
     };
     let _ = yuv::yuv420_to_rgb(
         &image,
         rgb,
-        (width * 3) as u32,
+        rgb_stride,
         yuv::YuvRange::Limited,
         yuv::YuvStandardMatrix::Bt601,
     );
@@ -380,23 +389,23 @@ pub fn push_yuv_owned(
     if width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0 {
         return -1;
     }
-    let luma_len = (width * height) as usize;
-    let chroma_w = (width / 2) as usize;
-    let chroma_h = (height / 2) as usize;
-    let chroma_len = chroma_w * chroma_h;
+    let (w, h) = (width as usize, height as usize);
+    let Some(luma_len) = w.checked_mul(h) else {
+        return -1;
+    };
+    let chroma_len = match (w / 2).checked_mul(h / 2) {
+        Some(len) => len,
+        None => return -1,
+    };
+    let Some(rgb_len) = luma_len.checked_mul(3) else {
+        return -1;
+    };
     if y.len() < luma_len || u.len() < chroma_len || v.len() < chroma_len {
         return -1;
     }
     y.truncate(luma_len);
-    let mut rgb = take_rgb_buffer(luma_len * 3);
-    yuv_to_rgb_into(
-        &y[..luma_len],
-        u,
-        v,
-        width as usize,
-        height as usize,
-        &mut rgb,
-    );
+    let mut rgb = take_rgb_buffer(rgb_len);
+    yuv_to_rgb_into(&y[..luma_len], u, v, w, h, &mut rgb);
     let session = match SESSION.lock() {
         Ok(slot) => slot.as_ref().map(|session| session.tx.clone()),
         Err(_) => return -2,
@@ -429,7 +438,9 @@ pub fn push_yuv(width: u32, height: u32, rotation: i32, y: &[u8], u: &[u8], v: &
     if width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0 {
         return -1;
     }
-    let luma_len = (width * height) as usize;
+    let Some(luma_len) = (width as usize).checked_mul(height as usize) else {
+        return -1;
+    };
     if y.len() < luma_len {
         return -1;
     }
@@ -533,4 +544,3 @@ mod tests {
         assert_eq!(&black[..3], &[16, 16, 16]);
     }
 }
-

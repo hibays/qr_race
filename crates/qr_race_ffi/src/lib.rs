@@ -96,6 +96,10 @@ pub unsafe extern "C" fn qr_cert_fingerprint(
 }
 
 #[cfg(not(target_os = "android"))]
+/// # Safety
+/// `pointer` must be non-null and readable for `length` bytes, and the
+/// pointed-to memory must remain valid and unmodified for `'a` — the lifetime
+/// of the reference returned to the caller.
 unsafe fn read_utf8<'a>(pointer: *const u8, length: usize) -> Option<&'a str> {
     if pointer.is_null() || length == 0 {
         return None;
@@ -148,10 +152,12 @@ fn default_embedded_port() -> u16 {
 }
 
 /// Starts the in-process server on 127.0.0.1:`port` (0 = OS-assigned) with
-/// plain HTTP. Returns 0 on success.
+/// plain HTTP. Returns 0 on success, or -1 if `port` is not a u16.
 #[unsafe(no_mangle)]
 pub extern "C" fn qr_server_start(port: u32) -> i32 {
-    let port = u16::try_from(port).unwrap_or(0);
+    let Ok(port) = u16::try_from(port) else {
+        return -1;
+    };
     start_embedded(port, TlsMode::None)
 }
 
@@ -197,9 +203,9 @@ fn start_embedded(port: u16, tls: TlsMode) -> i32 {
     qr_server_stop();
     match qr_race_embedded::EmbeddedServer::start(port, tls) {
         Ok(server) => {
-            if let Ok(mut slot) = EMBEDDED_SERVER.lock() {
-                *slot = Some(server);
-            }
+            // Recover a poisoned lock instead of silently dropping the server
+            // handle: a lost handle means a running server we cannot stop.
+            *EMBEDDED_SERVER.lock().unwrap_or_else(|e| e.into_inner()) = Some(server);
             if let Ok(mut slot) = LAST_SERVER_ERROR.lock() {
                 *slot = None;
             }
@@ -289,16 +295,21 @@ pub extern "C" fn qr_race_ffi_version() -> u32 {
 }
 
 pub(crate) fn write_out(data: &[u8], out: *mut u8, capacity: usize) -> i32 {
+    // Lengths are reported through an i32 ABI; never cast (or negate) a value
+    // that does not fit, which would wrap or panic with overflow checks on.
+    let Ok(len) = i32::try_from(data.len()) else {
+        return -1;
+    };
     if out.is_null() || capacity == 0 {
         return -1;
     }
     if data.len() > capacity {
-        return -(data.len() as i32);
+        return -len;
     }
     // SAFETY: the caller owns `capacity` writable bytes at `out`; we checked it
     // is non-null and large enough for `data`.
     unsafe {
         std::ptr::copy_nonoverlapping(data.as_ptr(), out, data.len());
     }
-    data.len() as i32
+    len
 }

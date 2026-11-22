@@ -59,9 +59,9 @@ qr_race_server fingerprint --cert /var/lib/qr_race/cert.pem
 
 3. 点 **“用此账号连接”**。进入大厅后创建/进入房间；房间顶部扫码按钮用于桌面扫码发布。成员不预置账号：进房间后点 **“邀请成员”**，服务端会为该房间动态生成一个临时成员身份并给出邀请链接。
 
-   ![Android 已登录大厅](assets/android-lobby.png)
+   ![Android 已登录大厅](docs/assets/android-lobby.png)
 
-   ![Android 房间里的二维码](assets/android-room.png)
+   ![Android 房间里的二维码](docs/assets/android-room.png)
 
 4. 手机加入时，让对方打开房主复制的 **邀请链接**：链接会填好服务器、指纹、token，自动登录并直接进入该房间。
 
@@ -90,11 +90,11 @@ qr_race_server fingerprint --cert /var/lib/qr_race/cert.pem
 
 3. 点 **“用此账号连接”**。服务器在 App 进程内运行，只监听 127.0.0.1；退出 App 后进程结束，房间/接力是内存态（重启清空）。**单机自启动不适合多设备邀请**（邀请链接是 127.0.0.1）；多设备请用桌面/独立服务器。
 
-   ![Android 内置 TLS 服务端](assets/android-selfhost.png)
+   ![Android 内置 TLS 服务端](docs/assets/android-selfhost.png)
 
 4. 第二台手机：房主进房间后点 **“邀请成员”**，复制生成的邀请链接发过去；对方打开后自动登录并进入该房间（成员身份只在这个房间有效）。
 
-   ![连接链接预填（截图为示例数据：example.test 不是可用服务器，请用自部署页生成的链接）](assets/android-deeplink.png)
+   ![连接链接预填（截图为示例数据：example.test 不是可用服务器，请用自部署页生成的链接）](docs/assets/android-deeplink.png)
 
 ## 3. 安卓真机：USB（推荐，免防火墙）
 
@@ -235,7 +235,7 @@ pwsh -File scripts\deploy-server.ps1 -Port 8443
   - 前缀写法：`A:https://...`、`cam1|payload`；URL 本身（`https://...`）不会被误判为前缀。
   - 房间按前缀去重，只显示每个前缀最新的一条；同时扫多个不同前缀的码会同时出现。
 
-    ![Android 自动扫码](assets/android-scan.png)
+    ![Android 自动扫码](docs/assets/android-scan.png)
 - 每条识别结果/房间卡片右侧有 **打开** 图标：
   - http(s) 走 Android 系统选择器，已安装的微信/企业微信/浏览器都可选；
   - `weixin://`、`wxwork://` 等自定义 scheme 直接拉起对应 App；
@@ -245,13 +245,15 @@ pwsh -File scripts\deploy-server.ps1 -Port 8443
   - 电脑自启 → USB `adb reverse`（推荐）或同 Wi-Fi + 防火墙放行；
   - 外部 App 跳转需要目标 App 和目标链接本身可访问的网络。
 
+   房间只在有活动 WebSocket 时存在：最后一人退出即删除房间/接力/PIN；已点亮但始终无人连接（或只拿到 ticket 没连上）的房间在 5 分钟后由空闲任务删除。暗房不受此限制，可稍后点亮。服务端重启也会清空房间（SQLite 只保存房间表和 PIN 映射，且启动时清空），客户端需重新建房。
+
 ## 8. 常见问题
 
 | 现象 | 原因/处理 |
 |---|---|
 | 手机连接页提示证书/握手失败 | 指纹填错，或 URL 的 IP 不在证书 `hosts` 里。重新复制自部署页的指纹；USB 方式用 `127.0.0.1`。 |
 | 连接返回 401 | token 错或已失效；重新复制 token。 |
-| 连续 5 次 401 后返回 429 | 服务端锁定 60 秒，等一分钟再试。 |
+| legacy `code` 登录连续 5 次填错 TOTP code 后返回 429 | 账户锁定 60 秒，等一分钟再试；token-only 登录不会触发锁定。 |
 | 手机打不开 `https://192.168...` | 防火墙未放行、不同 Wi-Fi、AP 隔离，或服务端监听在 127.0.0.1。 |
 | `adb devices` 空 | 见第 3 节：USB 调试、MTP 模式、RSA 允许、重启 adb。 |
 | 自启动报 `Address already in use` | 8443 在部分手机被占用；把端口改成 18443（默认）或任意 1024–65535。 |
@@ -267,7 +269,7 @@ pwsh -File scripts\deploy-server.ps1 -Port 8443
 - 连接链接里含 token，等同登录凭据；不要公开转发。
 - “所有文件访问权限”只用于读取你手选的证书；文件选择器会复制到应用私有缓存。
 - `config.json`、`cert.pem`、`key.pem`、`qr_race.db` 都含敏感信息，不要提交。
-- 管理员账号可以上传模组，只发给可信的人。
+- 管理员账号只用于服务端治理（provision/配置），没有模组上传能力；只发给可信的人。
 - 当前 App 允许明文 HTTP 仅用于本地调试；正式使用请走 HTTPS。
 
 

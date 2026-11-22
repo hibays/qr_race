@@ -19,6 +19,9 @@ pub fn step_at(now_ms: u64) -> u64 {
 }
 
 /// HOTP value for an explicit counter (RFC 4226 §5.3).
+///
+/// `digits` above 9 cannot be represented by `u32`; such a value is invalid
+/// and is treated as the largest representable modulus rather than panicking.
 pub fn hotp(secret: &[u8], counter: u64, digits: u32) -> u32 {
     let mut mac = Hmac::<Sha1>::new_from_slice(secret).expect("HMAC accepts keys of any length");
     mac.update(&counter.to_be_bytes());
@@ -32,7 +35,7 @@ pub fn hotp(secret: &[u8], counter: u64, digits: u32) -> u32 {
         digest[offset + 3],
     ]) & 0x7fff_ffff;
 
-    binary % 10u32.pow(digits)
+    binary % 10u32.checked_pow(digits).unwrap_or(u32::MAX)
 }
 
 /// Verifies a code against `now_ms`, allowing `skew_steps` either side.
@@ -130,6 +133,13 @@ mod tests {
     }
 
     #[test]
+    fn an_unrepresentable_digit_count_does_not_panic() {
+        // Public callers can pass any u32; a modulus larger than u32 must not
+        // overflow (debug builds enable overflow checks).
+        let _ = hotp(SECRET, 1, u32::MAX);
+    }
+
+    #[test]
     fn current_code_formats_leading_zeros() {
         // Any code is exactly `digits` wide, including one that starts with 0.
         let code = current_code("JBSWY3DPEHPK3PXP", 1_700_000_000_000, 6).unwrap();
@@ -137,4 +147,3 @@ mod tests {
         assert!(code.bytes().all(|byte| byte.is_ascii_digit()));
     }
 }
-

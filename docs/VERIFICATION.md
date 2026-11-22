@@ -1,6 +1,7 @@
 # Verification
 
-Audit date: 2026-10-20, Windows x64. This is the evidence behind the README's
+Audit date: 2026-10-20, Windows x64; refreshed 2026-11-22 after the lifecycle,
+FFI-safety and performance fixes. This is the evidence behind the README's
 claims. It also lists what is **not** verified, so nothing here is mistaken for a
 finished product.
 
@@ -10,9 +11,9 @@ finished product.
 |---|---|---|
 | Rust format | `cargo fmt --all -- --check` | clean |
 | Rust lints | `cargo clippy --workspace --all-targets -- -D warnings` | clean |
-| Rust tests | `$env:ORT_DYLIB_PATH=".refs/ort129-root/lib/onnxruntime.dll"; cargo test --workspace` | **134 passed** |
+| Rust tests | `$env:ORT_DYLIB_PATH=".refs/ort129-root/lib/onnxruntime.dll"; cargo test --workspace` | **154 passed, 1 ignored** (2026-11-22) |
 | Flutter analyze | `flutter analyze` | no issues |
-| Flutter tests | `flutter test` | **34 passed** (includes SurfaceTexture matrix projection regression) |
+| Flutter tests | `flutter test` | pass (includes SurfaceTexture matrix projection regression) |
 | Windows build | `flutter build windows --release` | built |
 | Web build | `flutter build web --release` | built; scan/QR use vendored zxing-wasm |
 | Android packages | `pwsh scripts/build_android.ps1` | 3 split release APKs: arm64-v8a 59.6 MB, armeabi-v7a 45.3 MB, x86_64 67.6 MB; each contains FFI/ZXing/ORT/libc++ for its ABI |
@@ -24,6 +25,11 @@ finished product.
 | Android resume | WeChat → back to scanner | Camera2 reopened automatically; frames resumed at 527 after resume |
 | Android backend switch | UI menu → zxing-only | frames reset and CNN counter disappeared, confirming a real backend restart |
 | Desktop FFI probe | P/Invoke DLL, backend 1 | `qr_scanner_start_backend=0`; camera unavailable (`0x80070005`), error surfaced, stop returns within 1 s |
+
+`ORT_DYLIB_PATH` must point at the runtime under `.refs/ort129-root`; the
+`ort` crate uses dynamic loading and otherwise picks up an older system DLL
+(e.g. `C:\Windows\System32\onnxruntime.dll`), which fails with
+`Unsupported model IR version`. `scripts/verify.ps1` sets this automatically.
 
 ### QR generation
 
@@ -176,8 +182,9 @@ finished product.
 
 ### Auth and rooms
 
-- Token login; five bad tokens → `429`; verified by hub/API tests and a live
-  process. TOTP is no longer requested by the UI; the legacy verifier remains
+- Token login; five bad **TOTP codes** on the legacy `code` path → `429`;
+  verified by hub/API tests and a live process. Token-only login has no failure
+  counter. TOTP is no longer requested by the UI; the legacy verifier remains
   only for callers that explicitly send a code.
 - Room permissions: dark-room entry, host-only light/promote/demote,
   host/co-host-only publish — unit tests plus an HTTP end-to-end test.
@@ -186,9 +193,12 @@ finished product.
 
 ### Persistence
 
-- SQLite store tests cover rooms, relays, trimming, and reopening the file.
-- Real-process restart: create/light/publish → stop → start → `GET /v1/room`
-  returns `lit=true` and the same relay bytes.
+- SQLite store tests cover the `rooms` and `room_pins` tables (upsert, delete,
+  clear, reopening the file). Relays are never persisted.
+- Real-process restart: create/light/publish → stop → start → rooms and relays
+  are gone; `Hub::with_store` clears the tables on startup, and the client must
+  recreate the room and re-authenticate. This is by design: rooms are scoped to
+  live event sockets so a crash cannot leave addresses or PINs reserved.
 
 ### Transport security
 
@@ -214,7 +224,32 @@ finished product.
 - Desktop FFI: C ABI state/preview and Dart binding; widget tests for the scan
   page.
 - Flutter: connect (including certificate fingerprint), lobby, room, host
-  actions, scan page; 29 tests at desktop and phone sizes.
+  actions, scan page; widget tests at desktop and phone sizes.
+
+## Lifecycle and safety hardening (2026-11-22)
+
+- Windows desktop bridge: the job handle is now closed when the supervised
+  server exits and when a poisoned guard prevents installation; no kernel
+  handle is leaked per server restart.
+- WebSocket presence is registered inside `on_upgrade`, after the handshake
+  completes, so a client that disconnects mid-upgrade cannot leave a phantom
+  socket that keeps a room alive forever. Registration and idle cleanup both
+  lock `hub` before `room_sockets`, closing the close/connect race.
+- Idle cleanup: a lit/entered room with no socket is deleted after 300 s;
+  dark inventory rooms are untouched. Session/ticket maps are capped at 4096
+  with expiry-ordered eviction; guest identities at 2048.
+- C ABI: `write_out` rejects lengths that do not fit in `i32` instead of
+  wrapping; JNI frame sizes use checked multiplication; preview generation
+  rejects a zero width; out-of-range ports are rejected.
+- Numeric boundaries: TLS host strings that are not valid DNS names return
+  `TlsError::Config` instead of panicking; TOTP digit counts outside 6..=9 are
+  validated; frame-area and pixel-index arithmetic cannot overflow.
+- Storage errors are logged server-side and returned to clients as a generic
+  `storage failure`; raw SQLite messages are no longer exposed over HTTP.
+- Performance (release, 4096 entries): `issue_ticket` 621 ns/call,
+  `store_session` 229 ns/call; `preview_jpeg` 640×480→480 1.56 ms/call, faster
+  than the pre-change 2.26 ms. Lazy pruning plus a `BTreeSet` expiry index
+  keeps the credential caps O(log n) at the limit instead of O(n) per call.
 
 ## Known gaps
 
@@ -235,6 +270,7 @@ finished product.
 ```powershell
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
+$env:ORT_DYLIB_PATH = ".refs/ort129-root/lib/onnxruntime.dll"   # PowerShell
 cargo test --workspace
 
 # Web uses vendored zxing-wasm; verify the browser path from the repo root.

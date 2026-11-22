@@ -279,8 +279,7 @@ impl ScanPipeline {
                     if scale == 1.0 {
                         decoded = self.decoder.decode_crop(&crop, cw, ch);
                     } else {
-                        let (scaled, ow, oh) =
-                            detector.process_scale(&crop, cw, ch, scale);
+                        let (scaled, ow, oh) = detector.process_scale(&crop, cw, ch, scale);
                         if scale == 2.0 && ow > cw {
                             sr_used = true;
                         }
@@ -390,8 +389,11 @@ mod tests {
     fn owned_crop_decode_matches_borrowed() {
         let frame = qr_frame("https://example.test/owned");
         let backend = ZxingBackend::new();
-        let borrowed =
-            backend.decode_crop(frame.data(), frame.width() as usize, frame.height() as usize);
+        let borrowed = backend.decode_crop(
+            frame.data(),
+            frame.width() as usize,
+            frame.height() as usize,
+        );
         let owned = backend.decode_crop_owned(
             frame.data().to_vec(),
             frame.width() as usize,
@@ -413,4 +415,3 @@ mod tests {
         assert!(outcome.detections.is_empty());
     }
 }
-

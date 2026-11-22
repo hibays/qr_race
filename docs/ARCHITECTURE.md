@@ -52,9 +52,8 @@ symbol in view produces one hit.
 
 - The scan path is raw `GrayFrame` data; no compression, PNG or JPEG is involved
   in decoding.
-- Android has **no preview encoding**: Camera2 also renders into a
-- Android preview is a **GPU SurfaceTexture**: no image encoder and no per-frame copy.
-  `Image.memory`.
+- Android preview is a **GPU SurfaceTexture**: no image encoder and no
+  per-frame copy into Dart.
 - `qr_race_ffi` now builds `qr_race_scan` with `default-features = false`, so
   the scan crate's own PNG/BMP file decoders are gone.
 - zxing-cpp is C++ and pulls no Rust `png`/`imageproc` path; the desktop-only
@@ -81,9 +80,11 @@ Rust bridge to start `qr_race_server`; on Windows the bridge puts the child in a
 Job Object with `KILL_ON_JOB_CLOSE`. If the GUI crashes or is closed, the job
 handle closes and the child is killed, so port 8443 can never be orphaned.
 
-Config/accounts/SQLite live in `%APPDATA%\qr_race\selfhost\desktop` and are
-reused on the next start, so tokens and rooms survive GUI restarts. The Android
-build uses the in-process `qr_race_embedded` path instead.
+Config/accounts/SQLite file live in `%APPDATA%\qr_race\selfhost\desktop` and are
+reused on the next start, so the token survives a GUI restart. Rooms do not:
+`Hub::with_store` clears the `rooms`/`room_pins` tables on startup because rooms
+are scoped to live event sockets, and relays are memory-only. The Android build
+uses the in-process `qr_race_embedded` path instead.
 
 Desktop text theme supplies `Microsoft YaHei / PingFang SC / SimHei / Noto Sans
 CJK SC` as `fontFamilyFallback` (the rcrm approach), fixing CJK tofu on Windows.
@@ -100,6 +101,11 @@ CJK SC` as `fontFamilyFallback` (the rcrm approach), fixing CJK tofu on Windows.
   invite link to one room and joins as a member.
 - Invite links use `qrrace://connect?...&room=...`; the app fills the form,
   logs in with the token, joins the room and opens it.
+- A room exists only while it has a live event socket. The last socket close
+  deletes it; a lit/entered room that never got a socket is swept after a
+  300-second idle grace period. Dark inventory rooms are not swept. Session,
+  ticket and guest-account counts are capped (4096 / 4096 / 2048) to bound
+  in-memory growth.
 
 ## Dynamic relays
 
@@ -124,14 +130,18 @@ The scan worker runs tiers:
 
 1. **fast** — zxing-cpp on the full frame (RGB color from Camera2, luma fallback); desktop synthetic suite is 10–13 ms, Android re-measure pending and
    the 30 fps path is never blocked by CNN work;
-2. **cnn** — only after a miss (every other frame), the WeChat detector at
+2. **cnn** — only after a fast-path miss, the WeChat detector at
    384×384, then each candidate is cropped from the **full-resolution** frame
    and decoded by zxing-cpp;
 3. **cnn+sr** — when a crop is smaller than 120×120, pad to square, resize to
    the SR graph's fixed 224×224, run the ONNX super-resolution net, then decode;
-4. **tiled far-code pass** — every fourth CNN attempt, split the frame into
+4. **tiled far-code pass** — every 128th frame (`frame_seq.is_multiple_of(128)`), split the frame into
    four overlapping 2×2 tiles and run each through the same 384 detector. This
    preserves small modules without needing a dynamic-shape model.
+
+The CNN cadence is defined in code: `CNN_FRAME_INTERVAL = 1` means a fast-path
+miss triggers detection on every frame; the tiled pass is gated at 128 frames.
+These are current constants, not a measured cadence target.
 
 The backend sits behind `crate::net::Net`: Android uses `OrtNet` with ONNX
 Runtime 1.29 through `ort` rc15 (`libonnxruntime.so`/DLL packaged per target).

@@ -22,14 +22,14 @@ status document, not a claim that every requirement is complete.
 | 13 | Auth | Done (token-only) | TOTP removed from product flow; legacy optional code |
 | 14 | Self-signed HTTPS + fingerprint | Done | Windows bridge, Linux WSL smoke, fingerprint CLI |
 | 15 | Transport HTTP + WS | Done | REST/WS tests, tickets |
-| 16 | Flutter multi-platform UI | Done Android/Windows/Web | 27 widget/unit tests |
+| 16 | Flutter multi-platform UI | Done Android/Windows/Web | widget/unit tests pass via `flutter test` |
 | 17 | Python mod runtime | Removed | no RustPython dependency/UI; Rust extension seams remain |
 | 18 | Admin-only module upload | Removed | admin is governance only; no upload UI |
 | 19 | Auto-publish / dynamic prefix slots | Done | client grouping, published-text dedup |
 | 20 | Guest/invite identities | Done | per-room guest endpoint, invite links |
 | 21 | External app scheme jump | Done | chooser/clipboard fallback |
 | 22 | QR generation via qrcode / zxing-wasm WebP | Done | native qrcode VP8L + Web zxing-wasm writer to WebP |
-| 23 | Test infrastructure | Done | 134 Rust / 29 Flutter at last count; fuzz/smoke suites |
+| 23 | Test infrastructure | Done | 154 Rust passed / 1 ignored (2026-11-22); Flutter tests pass; fuzz/smoke suites |
 | 24 | Deployment docs | Done | Ubuntu/Windows/Android, self-host, TLS |
 | 25 | WeChat CNN budget | Done (60 ms) | real device: fast p50 8.3 ms / p95 21.1 ms; CNN 6.1 ms at 1920×1440 |
 
@@ -38,6 +38,9 @@ status document, not a claim that every requirement is complete.
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
+# ort loads the runtime dynamically; pin the repo's 1.29 DLL so an older system
+# DLL cannot be picked up and fail the ONNX tests.
+$env:ORT_DYLIB_PATH = ".refs/ort129-root/lib/onnxruntime.dll"   # PowerShell
 cargo test --workspace
 cd crates/qr_race_gui
 flutter analyze

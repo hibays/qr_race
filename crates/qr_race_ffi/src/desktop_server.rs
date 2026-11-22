@@ -26,7 +26,8 @@ mod imp {
         job: HANDLE,
     }
 
-    // The raw handle is owned by the guard and only touched while it is locked.
+    // SAFETY: `job` is an owned kernel handle; the `Guard` is only reachable
+    // through the `GUARD` mutex, so it is never used from two threads at once.
     unsafe impl Send for Guard {}
 
     static GUARD: Mutex<Option<Guard>> = Mutex::new(None);
@@ -71,9 +72,18 @@ mod imp {
                 let _ = child.kill();
                 return Err("AssignProcessToJobObject failed".into());
             }
-            if let Ok(mut slot) = GUARD.lock() {
-                *slot = Some(Guard { child, job });
-            }
+            let mut slot = match GUARD.lock() {
+                Ok(slot) => slot,
+                Err(_) => {
+                    // Never lose ownership of a live child or its job handle.
+                    let mut child = child;
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = CloseHandle(job);
+                    return Err("server guard lock is poisoned".into());
+                }
+            };
+            *slot = Some(Guard { child, job });
         }
         Ok(())
     }
@@ -96,9 +106,14 @@ mod imp {
         let Some(guard) = slot.as_mut() else {
             return 0;
         };
-        match guard.child.try_wait() {
+        let outcome = guard.child.try_wait();
+        match outcome {
             Ok(Some(_)) => {
-                *slot = None;
+                // Taking (rather than overwriting) the guard runs its Drop and
+                // closes the job handle, so an exited server leaks no handle.
+                if let Some(dead) = slot.take() {
+                    unsafe { CloseHandle(dead.job) };
+                }
                 0
             }
             Ok(None) => 1,

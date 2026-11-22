@@ -76,15 +76,20 @@ impl TlsMaterial {
                     .push(DnType::CommonName, "qr_race local server");
                 params.subject_alt_names = hosts
                     .iter()
-                    .map(|host| match host.parse::<IpAddr>() {
-                        Ok(ip) => SanType::IpAddress(ip),
-                        Err(_) => SanType::DnsName(
-                            host.clone()
-                                .try_into()
-                                .expect("certificate host is a valid DNS name"),
-                        ),
+                    .map(|host| -> Result<SanType, TlsError> {
+                        match host.parse::<IpAddr>() {
+                            Ok(ip) => Ok(SanType::IpAddress(ip)),
+                            Err(_) => {
+                                let name = host.clone().try_into().map_err(|error| {
+                                    TlsError::Config(format!(
+                                        "invalid DNS name {host:?}: {error:?}"
+                                    ))
+                                })?;
+                                Ok(SanType::DnsName(name))
+                            }
+                        }
                     })
-                    .collect();
+                    .collect::<Result<Vec<_>, _>>()?;
 
                 let key_pair = KeyPair::generate()?;
                 let certificate = params.self_signed(&key_pair)?;

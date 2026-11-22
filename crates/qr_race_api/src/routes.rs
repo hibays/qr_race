@@ -21,6 +21,9 @@ use crate::dto::{
 };
 use crate::error::ApiError;
 
+/// A process-wide cap on guest identities minted through `/v1/room/guest`.
+const MAX_GUEST_ACCOUNTS: usize = 2048;
+
 pub async fn health() -> &'static str {
     "ok"
 }
@@ -52,11 +55,7 @@ pub async fn auth(
             None => auth.authenticate_token(&body.token)?,
         }
     };
-    state
-        .sessions
-        .write()
-        .expect("sessions lock")
-        .insert(session.id.clone(), session.clone());
+    state.store_session(session.clone());
 
     let admin = state.is_admin(&session.user_id);
     Ok(Json(AuthResponse {
@@ -104,6 +103,8 @@ pub async fn create_room(
     // events that follow.
     let _ = state.subscribe(&address);
     state.publish(&address, &events);
+    // Dark inventory rooms stay until a client enters through `open_room`,
+    // which schedules the idle cleanup once the room is actually in use.
     Ok((StatusCode::CREATED, Json(address)))
 }
 
@@ -113,21 +114,25 @@ pub async fn start_by_pin(
     Json(body): Json<PinStartRequest>,
 ) -> Result<Json<PinStartResponse>, ApiError> {
     validate_pin(&body.pin)?;
-    let mut hub = state.hub.lock().expect("hub lock");
-    if let Some(address) = hub.resolve_pin(&body.pin) {
-        return Ok(Json(PinStartResponse {
-            address: address.to_string(),
-            created: false,
-        }));
-    }
-    let address = RoomAddress::new(Capital::Antarctica, body.pin.clone(), "1", "1")
-        .map_err(|error| ApiError::BadRequest(error.to_string()))?;
-    if hub.room_exists(&address) {
-        return Err(ApiError::Conflict("PIN room already exists".into()));
-    }
-    hub.create_room(address.clone(), user.clone())?;
-    hub.light_room(&user, &address)?;
-    hub.set_pin(&user, &address, &body.pin)?;
+    let address = {
+        let mut hub = state.hub.lock().expect("hub lock");
+        if let Some(address) = hub.resolve_pin(&body.pin) {
+            return Ok(Json(PinStartResponse {
+                address: address.to_string(),
+                created: false,
+            }));
+        }
+        let address = RoomAddress::new(Capital::Antarctica, body.pin.clone(), "1", "1")
+            .map_err(|error| ApiError::BadRequest(error.to_string()))?;
+        if hub.room_exists(&address) {
+            return Err(ApiError::Conflict("PIN room already exists".into()));
+        }
+        hub.create_room(address.clone(), user.clone())?;
+        hub.light_room(&user, &address)?;
+        hub.set_pin(&user, &address, &body.pin)?;
+        address
+    };
+    state.schedule_idle_cleanup(&address);
     Ok(Json(PinStartResponse {
         address: address.to_string(),
         created: true,
@@ -277,6 +282,7 @@ pub async fn open_room(
     // The channel exists from the moment the room does.
     let _ = state.subscribe(&address);
     state.publish(&address, &events);
+    state.schedule_idle_cleanup(&address);
     let (ticket, expires_at_ms) = state.issue_ticket(user);
     Ok(Json(EnterResponse {
         room: RoomViewDto::from(&view),
@@ -307,6 +313,11 @@ pub async fn guest(
                 "only the room host can invite a member".to_string(),
             ));
         }
+    }
+    if state.account_count() >= MAX_GUEST_ACCOUNTS {
+        return Err(ApiError::ServiceUnavailable(
+            "too many guest accounts".into(),
+        ));
     }
     let token = generate_token();
     let secret = generate_totp_secret_base32();

@@ -212,11 +212,14 @@ fn fail(shared: &Arc<Mutex<SharedState>>, message: String) {
 /// Box-filtered, JPEG-encoded preview. This is the only image that crosses into
 /// Dart, and it is for the eye, not for scanning.
 pub fn preview_jpeg(frame: &GrayFrame, max_width: u32) -> Option<Vec<u8>> {
+    if max_width == 0 {
+        return None;
+    }
     // Round the scale up so the result is never wider than requested.
-    let scale = frame.width().div_ceil(max_width).max(1);
-    let width = (frame.width() / scale).max(1);
-    let height = (frame.height() / scale).max(1);
-    let mut data = Vec::with_capacity((width * height) as usize);
+    let scale = frame.width().div_ceil(max_width).max(1) as usize;
+    let width = (frame.width() as usize / scale).max(1);
+    let height = (frame.height() as usize / scale).max(1);
+    let mut data = Vec::with_capacity(width.checked_mul(height)?);
 
     for y in 0..height {
         for x in 0..width {
@@ -224,7 +227,13 @@ pub fn preview_jpeg(frame: &GrayFrame, max_width: u32) -> Option<Vec<u8>> {
             let mut count = 0u32;
             for dy in 0..scale {
                 for dx in 0..scale {
-                    if let Some(pixel) = frame.pixel(x * scale + dx, y * scale + dy) {
+                    // x < width = frame_width/scale and dx < scale, so
+                    // x*scale + dx < frame_width <= u32::MAX. No checked
+                    // arithmetic needed here: this inner loop runs once per
+                    // sampled pixel and is the hottest part of preview.
+                    let px = (x * scale + dx) as u32;
+                    let py = (y * scale + dy) as u32;
+                    if let Some(pixel) = frame.pixel(px, py) {
                         sum += u32::from(pixel);
                         count += 1;
                     }
@@ -234,7 +243,11 @@ pub fn preview_jpeg(frame: &GrayFrame, max_width: u32) -> Option<Vec<u8>> {
         }
     }
 
-    let image = image::GrayImage::from_raw(width, height, data)?;
+    let image = image::GrayImage::from_raw(
+        u32::try_from(width).ok()?,
+        u32::try_from(height).ok()?,
+        data,
+    )?;
     let mut buffer = Vec::new();
     let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buffer, 60);
     encoder
@@ -343,6 +356,12 @@ mod tests {
         );
         assert_eq!(state.hits.len(), 1);
         assert_eq!(state.hits[0].text, "https://example.test/same");
+    }
+
+    #[test]
+    fn a_zero_preview_width_is_rejected_without_panicking() {
+        let frame = qr_frame("https://example.test/preview", 4, 2);
+        assert!(preview_jpeg(&frame, 0).is_none());
     }
 
     #[test]

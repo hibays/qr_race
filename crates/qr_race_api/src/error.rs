@@ -66,7 +66,12 @@ impl From<HubError> for ApiError {
             HubError::InvalidPin(_) => ApiError::BadRequest(message),
             HubError::RelayNotFound(_) => ApiError::NotFound(message),
             HubError::TooManyRooms => ApiError::ServiceUnavailable(message),
-            HubError::Storage(_) => ApiError::Internal(message),
+            HubError::Storage(_) => {
+                // sqlite paths and messages are operationally useful but must
+                // not be handed to an HTTP client.
+                eprintln!("qr_race_api: {message}");
+                ApiError::Internal("storage failure".into())
+            }
             HubError::Core(core) => ApiError::from(core),
         }
     }
