@@ -70,8 +70,8 @@ jobs:
             arch: arm64
             dist: dist/windows
             script: build_windows.ps1
-            flutter_setup: action
-            flutter_arch: x64
+            flutter_setup: clone
+            flutter_arch: arm64
           - target: linux-x64
             os: ubuntu-latest
             rid: linux-x64
@@ -109,7 +109,7 @@ jobs:
           architecture: ${{ matrix.flutter_arch }}
           cache: true
       - name: Set up Flutter (ARM64 Linux, self-bootstrapped SDK)
-        if: matrix.flutter_setup == 'clone'
+        if: matrix.flutter_setup == 'clone' && runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
@@ -120,6 +120,20 @@ jobs:
           echo "FLUTTER_ROOT=$dest" >> "$GITHUB_ENV"
           "$dest/bin/flutter" --version
           "$dest/bin/flutter" precache --linux
+      - name: Set up Flutter (ARM64 Windows, self-bootstrapped SDK)
+        if: matrix.flutter_setup == 'clone' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TOOL_CACHE 'flutter-arm64'
+          git clone --depth 1 --branch $env:FLUTTER_VERSION `
+            https://github.com/flutter/flutter.git $dest
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter clone failed' }
+          "$dest\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "FLUTTER_ROOT=$dest" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          & "$dest\bin\flutter.bat" --version
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter bootstrap failed' }
+          & "$dest\bin\flutter.bat" precache --windows
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter precache failed' }
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
@@ -129,10 +143,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config \
             libgtk-3-dev libxi-dev libx11-dev liblzma-dev libssl-dev
-      - name: Windows ARM64 Flutter engine cache
-        if: matrix.target == 'windows-arm64'
-        shell: pwsh
-        run: flutter precache --windows
       - name: Fetch ONNX Runtime
         shell: bash
         run: bash scripts/ci_fetch_ort.sh ${{ matrix.rid }}
