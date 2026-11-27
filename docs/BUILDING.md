@@ -208,8 +208,13 @@ when this passes and the `Cargo.lock` diff is intentional.
 
 要点：
 
-- Flutter 不能从 x64 主机交叉编译 Windows ARM64，因此 ARM64 使用原生
-  `windows-11-arm` runner。macOS x86_64 已淘汰，不再产出。
+- Flutter 不能从 x64 主机交叉编译 Windows/Linux ARM64，因此 ARM64 使用原生
+  `windows-11-arm` / `ubuntu-24.04-arm` runner。Flutter 官方 release manifest
+  对 Windows/Linux 只有 x64 SDK，`flutter-action` 无法安装 ARM64 SDK；CI 改为
+  按固定 tag 浅克隆 Flutter 框架，让工具链自行下载匹配的 ARM64 Dart SDK 并
+  `precache` 对应引擎产物（Windows/Linux 自举步骤分别在 workflow 中）。
+  用 x64 SDK 在 ARM64 Windows 上构建会链接到 ARM64 JDK 的 `jvm.lib` 并失败，
+  且产物实际是 x64，所以不要走那条路。macOS x86_64 已淘汰，不再产出。
 - ORT 1.29 的 GitHub Release 资源已下线，CI 从仓库原本使用的 NuGet 包
   `Microsoft.ML.OnnxRuntime/1.29.0` 提取各 RID 的原生库；Android 仍从 Maven
   下载 ORT AAR。`scripts/ci_fetch_ort.sh` 负责桌面/iOS 部分。
