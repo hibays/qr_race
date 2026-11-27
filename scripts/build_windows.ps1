@@ -1,7 +1,11 @@
-# Build and package the Windows x64 desktop app.
+# Build and package the Windows desktop app (x64 or ARM64).
 # Rust FFI + server are built first, then Flutter, then the final portable ZIP.
+# Flutter cannot cross-compile Windows ARM64 from x64, so the ARM64 build must
+# run on an ARM64 host (`windows-11-arm` in CI).
 param(
-    [switch]$DebugBuild
+    [switch]$DebugBuild,
+    [ValidateSet("x64", "arm64")]
+    [string]$TargetArch = "x64"
 )
 
 $ErrorActionPreference = "Stop"
@@ -36,7 +40,7 @@ if (-not (Test-Path $server)) { throw "missing $server" }
 # point at the old cl.exe and the build dies with
 # "CMAKE_CXX_COMPILER is not a full path to an existing compiler tool".
 # Detect a stale cached compiler and drop the build tree so CMake regenerates it.
-$cmakeDir = Join-Path $gui "build\windows\x64\CMakeFiles"
+$cmakeDir = Join-Path $gui "build\windows\$TargetArch\CMakeFiles"
 $staleCompilers = Get-ChildItem $cmakeDir -Recurse -File -Filter 'CMake*Compiler.cmake' `
     -ErrorAction SilentlyContinue |
     Select-String -Pattern 'set\(CMAKE_(C|CXX)_COMPILER "([^"]+)"\)' |
@@ -56,7 +60,7 @@ try {
     Pop-Location
 }
 
-$releaseDir = Join-Path $gui "build\windows\x64\runner\$runner"
+$releaseDir = Join-Path $gui "build\windows\$TargetArch\runner\$runner"
 if (-not (Test-Path (Join-Path $releaseDir "qr_race_gui.exe"))) {
     throw "missing Flutter Windows runner"
 }
@@ -69,7 +73,7 @@ if (-not (Test-Path $ortDll)) {
 Copy-Item $ortDll $releaseDir -Force
 
 Write-Host "[3/3] Packaging portable ZIP..." -ForegroundColor Yellow
-$zip = Join-Path $dist "qr_race-$version-windows-x64-$mode.zip"
+$zip = Join-Path $dist "qr_race-$version-windows-$TargetArch-$mode.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path (Join-Path $releaseDir "*") -DestinationPath $zip -CompressionLevel Optimal
 Write-Host ("  -> {0} ({1:N1} MB)" -f $zip, ((Get-Item $zip).Length / 1MB)) -ForegroundColor Green

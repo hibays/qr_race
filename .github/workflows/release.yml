@@ -1,0 +1,264 @@
+name: Release
+
+# Tag pushes publish a release. workflow_dispatch builds the exact same
+# artifacts without publishing, so the packaging chain can be verified safely.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+  ORT_VERSION: '1.29.0'
+
+jobs:
+  verify:
+    name: Verify (locked Rust + Flutter tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - uses: Swatinem/rust-cache@v2
+      - name: Fetch ONNX Runtime (tests need the 1.29 dylib)
+        shell: bash
+        run: bash scripts/ci_fetch_ort.sh linux-x64
+      - name: Rust workspace tests
+        run: cargo test --workspace --locked
+      - name: Flutter analyze
+        working-directory: crates/qr_race_gui
+        run: flutter analyze
+      - name: Flutter tests
+        working-directory: crates/qr_race_gui
+        run: flutter test
+
+  desktop:
+    name: Desktop ${{ matrix.target }}
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x64
+            os: windows-latest
+            rid: win-x64
+            arch: x64
+            dist: dist/windows
+            script: build_windows.ps1
+          - target: windows-arm64
+            os: windows-11-arm
+            rid: win-arm64
+            arch: arm64
+            dist: dist/windows
+            script: build_windows.ps1
+          - target: linux-x64
+            os: ubuntu-latest
+            rid: linux-x64
+            arch: x64
+            dist: dist/linux
+            script: build_linux.sh
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+            rid: linux-arm64
+            arch: arm64
+            dist: dist/linux
+            script: build_linux.sh
+          - target: macos-arm64
+            os: macos-15
+            rid: osx-arm64
+            arch: arm64
+            dist: dist/macos
+            script: build_macos.sh
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Linux build dependencies
+        if: startsWith(matrix.target, 'linux-')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libssl-dev
+      - name: Windows ARM64 Flutter engine cache
+        if: matrix.target == 'windows-arm64'
+        shell: pwsh
+        run: flutter precache --windows
+      - name: Fetch ONNX Runtime
+        shell: bash
+        run: bash scripts/ci_fetch_ort.sh ${{ matrix.rid }}
+      - name: Build Windows
+        if: startsWith(matrix.target, 'windows-')
+        shell: pwsh
+        run: pwsh -File scripts/build_windows.ps1 -TargetArch ${{ matrix.arch }}
+      - name: Build Linux/macOS
+        if: ${{ !startsWith(matrix.target, 'windows-') }}
+        shell: bash
+        run: bash scripts/${{ matrix.script }} ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: ${{ matrix.dist }}/*
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: Android (arm64-v8a / armeabi-v7a / x86_64)
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - name: Android build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build clang lld
+      - name: Build split APKs
+        shell: bash
+        run: bash scripts/ci_build_android.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/android/*
+          if-no-files-found: error
+          retention-days: 7
+
+  ios:
+    name: iOS (arm64, unsigned)
+    needs: verify
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios
+      - name: Fetch ONNX Runtime
+        shell: bash
+        run: bash scripts/ci_fetch_ort.sh osx-arm64
+      - name: Build iOS app (unsigned)
+        shell: bash
+        run: bash scripts/ci_build_ios.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: dist/ios/*
+          if-no-files-found: error
+          retention-days: 7
+
+  web:
+    name: Web (wasm)
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: web
+      - name: Build web bundle
+        shell: bash
+        run: bash scripts/ci_build_web.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: dist/web/*
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [desktop, android, ios, web]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Build release notes and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd artifacts
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          cat > "$RUNNER_TEMP/RELEASE_BODY.md" <<'EOF'
+          ## Downloads
+
+          | Platform | Architecture | Artifact |
+          | --- | --- | --- |
+          | Windows | x64 | `qr_race-*-windows-x64-release.zip` |
+          | Windows | ARM64 | `qr_race-*-windows-arm64-release.zip` |
+          | Linux | x64 | `qr_race-*-linux-x64.tar.gz` |
+          | Linux | ARM64 | `qr_race-*-linux-arm64.tar.gz` |
+          | macOS | Apple Silicon (arm64) | `qr_race-*-macos-arm64.zip` |
+          | iOS | arm64 (unsigned) | `qr_race-*-ios-arm64-unsigned.zip` |
+          | Android | arm64-v8a / armeabi-v7a / x86_64 | `qr_race-*-<abi>-release.apk` |
+          | Web | wasm | `qr_race-*-web.zip` |
+
+          Verify every download with the `SHA256SUMS` asset:
+
+          ```sh
+          sha256sum -c SHA256SUMS
+          ```
+
+          macOS x86_64 is no longer shipped (deprecated by Flutter and Apple).
+          The iOS archive is unsigned: re-sign it with your own team/device
+          profile before installing. ONNX Runtime 1.29 libraries are bundled
+          in the desktop and iOS packages.
+          EOF
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: qr_race ${{ github.ref_name }}
+          body_path: ${{ runner.temp }}/RELEASE_BODY.md
+          generate_release_notes: true
+          files: artifacts/**/*
+          fail_on_unmatched_files: true

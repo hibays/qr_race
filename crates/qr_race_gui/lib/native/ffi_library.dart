@@ -16,7 +16,10 @@ DynamicLibrary openQrRaceFfi({String? libraryPath}) {
       );
     }
   }
-  if (!Platform.isWindows && !Platform.isLinux && !Platform.isMacOS) {
+  if (!Platform.isWindows &&
+      !Platform.isLinux &&
+      !Platform.isMacOS &&
+      !Platform.isIOS) {
     throw UnsupportedError('the native qr_race library is not available here');
   }
   final candidates = <String>[
@@ -55,6 +58,8 @@ String _fromProjectTarget() {
 
 String _platformName() {
   if (Platform.isWindows) return 'qr_race_ffi.dll';
-  if (Platform.isMacOS) return 'libqr_race_ffi.dylib';
+  // iOS bundles the same dylib as macOS, next to the executable inside the
+  // .app bundle (see scripts/ci_build_ios.sh).
+  if (Platform.isMacOS || Platform.isIOS) return 'libqr_race_ffi.dylib';
   return 'libqr_race_ffi.so';
 }

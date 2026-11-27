@@ -1,0 +1,5 @@
+# Shell scripts must keep LF endings so they run on Linux/macOS CI runners.
+*.sh text eol=lf
+
+# PowerShell scripts work with CRLF on Windows hosts.
+*.ps1 text eol=crlf
