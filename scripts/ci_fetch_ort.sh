@@ -20,7 +20,13 @@ fi
 if [[ ! -f "$extract/build/native/include/onnxruntime_c_api.h" ]]; then
     rm -rf "$extract"
     mkdir -p "$extract"
-    tar -xf "$nupkg" -C "$extract"
+    # A .nupkg is a ZIP. GNU tar (Linux runners) cannot read it; bsdtar
+    # (Windows/macOS) can, so prefer unzip and fall back to tar.
+    if command -v unzip >/dev/null 2>&1; then
+        unzip -oq "$nupkg" -d "$extract"
+    else
+        tar -xf "$nupkg" -C "$extract"
+    fi
 fi
 
 libdir="$root/.refs/ort129-root/lib"
