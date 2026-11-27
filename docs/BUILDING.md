@@ -190,3 +190,49 @@ when this passes and the `Cargo.lock` diff is intentional.
 | Pipeline | `cargo test -p qr_race_pipeline` | hybrid/zxing/CNN modes, SR routing |
 | GUI | `flutter test` | connect, persistence, lit banner, inactive strip, QR dialog |
 
+## 10. CI 发布流程
+
+`.github/workflows/release.yml` 在 push `v*` tag 时构建并发布 Release，也支持
+`workflow_dispatch` 手动构建（不会创建 Release，用于验证打包链）。
+
+| 平台 | 架构 | runner | 产物 |
+| --- | --- | --- | --- |
+| Windows | x64 | `windows-latest` | `qr_race-<ver>-windows-x64-release.zip` |
+| Windows | ARM64 | `windows-11-arm` | `qr_race-<ver>-windows-arm64-release.zip` |
+| Linux | x64 | `ubuntu-latest` | `qr_race-<ver>-linux-x64.tar.gz` |
+| Linux | arm64 | `ubuntu-24.04-arm` | `qr_race-<ver>-linux-arm64.tar.gz` |
+| macOS | Apple Silicon | `macos-15` | `qr_race-<ver>-macos-arm64.zip` |
+| iOS | arm64（未签名） | `macos-15` | `qr_race-<ver>-ios-arm64-unsigned.zip` |
+| Android | arm64-v8a / armeabi-v7a / x86_64 | `ubuntu-latest` | `qr_race-<ver>-<abi>-release.apk` |
+| Web | wasm | `ubuntu-latest` | `qr_race-<ver>-web.zip` |
+
+要点：
+
+- Flutter 不能从 x64 主机交叉编译 Windows ARM64，因此 ARM64 使用原生
+  `windows-11-arm` runner。macOS x86_64 已淘汰，不再产出。
+- ORT 1.29 的 GitHub Release 资源已下线，CI 从仓库原本使用的 NuGet 包
+  `Microsoft.ML.OnnxRuntime/1.29.0` 提取各 RID 的原生库；Android 仍从 Maven
+  下载 ORT AAR。`scripts/ci_fetch_ort.sh` 负责桌面/iOS 部分。
+- Android 的 Windows 专用脚本无法在 CI 复用，`scripts/ci_build_android.sh`
+  使用 Linux NDK clang/CMake 交叉编译 FFI 与 zxing-cpp。CI 会移除 Gradle
+  文件里的国内镜像，直接使用 Google Maven / Maven Central。
+- iOS 仓库没有签名材料，产物是 ad-hoc 签名的 `.app` 压缩包；安装前需用自有
+  开发者证书重签。`ffi_library.dart` 允许 iOS 从 app bundle 根目录加载 dylib。
+- Release 自动生成 release notes，并附带 `SHA256SUMS` 校验文件。
+
+用 gh CLI 查看状态：
+
+```bash
+gh workflow run release.yml            # 手动验证，不打 tag、不发版
+gh run list --workflow release.yml
+gh run view <run-id>
+gh run watch <run-id> --exit-status
+```
+
+正式发版：
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0                 # 自动创建 Release 并上传全部产物
+```
+
