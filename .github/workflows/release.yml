@@ -62,39 +62,64 @@ jobs:
             arch: x64
             dist: dist/windows
             script: build_windows.ps1
+            flutter_setup: action
+            flutter_arch: x64
           - target: windows-arm64
             os: windows-11-arm
             rid: win-arm64
             arch: arm64
             dist: dist/windows
             script: build_windows.ps1
+            flutter_setup: action
+            flutter_arch: x64
           - target: linux-x64
             os: ubuntu-latest
             rid: linux-x64
             arch: x64
             dist: dist/linux
             script: build_linux.sh
+            flutter_setup: action
+            flutter_arch: x64
           - target: linux-arm64
             os: ubuntu-24.04-arm
             rid: linux-arm64
             arch: arm64
             dist: dist/linux
             script: build_linux.sh
+            flutter_setup: clone
+            flutter_arch: arm64
           - target: macos-arm64
             os: macos-15
             rid: osx-arm64
             arch: arm64
             dist: dist/macos
             script: build_macos.sh
+            flutter_setup: action
+            flutter_arch: arm64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - uses: subosito/flutter-action@v2
+      - name: Set up Flutter (release SDK archive)
+        if: matrix.flutter_setup == 'action'
+        uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
+          architecture: ${{ matrix.flutter_arch }}
           cache: true
+      - name: Set up Flutter (ARM64 Linux, self-bootstrapped SDK)
+        if: matrix.flutter_setup == 'clone'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TOOL_CACHE/flutter-arm64"
+          git clone --depth 1 --branch "$FLUTTER_VERSION" \
+            https://github.com/flutter/flutter.git "$dest"
+          echo "$dest/bin" >> "$GITHUB_PATH"
+          echo "FLUTTER_ROOT=$dest" >> "$GITHUB_ENV"
+          "$dest/bin/flutter" --version
+          "$dest/bin/flutter" precache --linux
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
