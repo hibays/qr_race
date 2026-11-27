@@ -32,6 +32,11 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - uses: Swatinem/rust-cache@v2
+      - name: Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev libxi-dev libx11-dev liblzma-dev libssl-dev
       - name: Fetch ONNX Runtime (tests need the 1.29 dylib)
         shell: bash
         run: bash scripts/ci_fetch_ort.sh linux-x64
@@ -98,7 +103,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config \
-            libgtk-3-dev liblzma-dev libssl-dev
+            libgtk-3-dev libxi-dev libx11-dev liblzma-dev libssl-dev
       - name: Windows ARM64 Flutter engine cache
         if: matrix.target == 'windows-arm64'
         shell: pwsh
