@@ -7,7 +7,9 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 gui="$root/crates/qr_race_gui"
 dist="$root/dist/ios"
-version="$(sed -n 's/^version:[[:space:]]*//p' "$gui/pubspec.yaml" | head -1 | cut -d+ -f1)"
+# Tagged CI releases override this with the tag version (v0.1.0 -> 0.1.0).
+version="${QR_RACE_VERSION:-$(sed -n 's/^version:[[:space:]]*//p' "$gui/pubspec.yaml" | head -1 | cut -d+ -f1)}"
+version="${version#v}"
 mkdir -p "$dist"
 
 rustup target add aarch64-apple-ios

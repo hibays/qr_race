@@ -7,7 +7,9 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 gui="$root/crates/qr_race_gui"
 dist="$root/dist/android"
-version="$(sed -n 's/^version:[[:space:]]*//p' "$gui/pubspec.yaml" | head -1 | cut -d+ -f1)"
+# Tagged CI releases override this with the tag version (v0.1.0 -> 0.1.0).
+version="${QR_RACE_VERSION:-$(sed -n 's/^version:[[:space:]]*//p' "$gui/pubspec.yaml" | head -1 | cut -d+ -f1)}"
+version="${version#v}"
 ort_version="1.29.0"
 abis=(arm64-v8a armeabi-v7a x86_64)
 declare -A triples=(

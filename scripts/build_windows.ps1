@@ -12,7 +12,11 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $gui = Join-Path $root "crates\qr_race_gui"
 $dist = Join-Path $root "dist\windows"
-$version = ((Get-Content (Join-Path $gui "pubspec.yaml") | Select-String '^version:\s*(.+)$').Matches.Groups[1].Value).Split('+')[0]
+# Tagged CI releases override this with the tag version (e.g. v0.1.0 -> 0.1.0).
+$version = if ($env:QR_RACE_VERSION) { $env:QR_RACE_VERSION } else {
+    ((Get-Content (Join-Path $gui "pubspec.yaml") | Select-String '^version:\s*(.+)$').Matches.Groups[1].Value).Split('+')[0]
+}
+$version = $version -replace '^v', ''
 $mode = if ($DebugBuild) { "debug" } else { "release" }
 $runner = if ($DebugBuild) { "Debug" } else { "Release" }
 New-Item -ItemType Directory -Force -Path $dist | Out-Null

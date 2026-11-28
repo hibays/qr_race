@@ -18,6 +18,9 @@ concurrency:
 env:
   FLUTTER_VERSION: '3.50.1'
   ORT_VERSION: '1.29.0'
+  # Tag builds name artifacts after the tag (v0.1.0 -> 0.1.0); manual test
+  # runs keep the Flutter app version from pubspec.yaml.
+  QR_RACE_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
 
 jobs:
   verify:

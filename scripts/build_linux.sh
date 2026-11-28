@@ -9,7 +9,9 @@ case "$target_arch" in
     x64|arm64) ;;
     *) echo "usage: build_linux.sh [x64|arm64]" >&2; exit 2 ;;
 esac
-version="$(sed -n 's/^version:[[:space:]]*//p' "$gui/pubspec.yaml" | head -1 | cut -d+ -f1)"
+# Tagged CI releases override this with the tag version (v0.1.0 -> 0.1.0).
+version="${QR_RACE_VERSION:-$(sed -n 's/^version:[[:space:]]*//p' "$gui/pubspec.yaml" | head -1 | cut -d+ -f1)}"
+version="${version#v}"
 dist="$root/dist/linux"
 mkdir -p "$dist"
 

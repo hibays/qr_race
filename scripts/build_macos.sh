@@ -11,7 +11,9 @@ case "$target_arch" in
     arm64) ;;
     *) echo "macOS x86_64 is no longer supported; use arm64" >&2; exit 2 ;;
 esac
-version="$(sed -n 's/^version:[[:space:]]*//p' "$gui/pubspec.yaml" | head -1 | cut -d+ -f1)"
+# Tagged CI releases override this with the tag version (v0.1.0 -> 0.1.0).
+version="${QR_RACE_VERSION:-$(sed -n 's/^version:[[:space:]]*//p' "$gui/pubspec.yaml" | head -1 | cut -d+ -f1)}"
+version="${version#v}"
 dist="$root/dist/macos"
 mkdir -p "$dist"
 
